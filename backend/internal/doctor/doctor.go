@@ -114,6 +114,7 @@ func specs() []spec {
 		{"config_parses", "squid", checkConfigParses},
 		{"config_blocks", "squid", checkConfigBlocks},
 		{"config_drift", "squid", checkConfigDrift},
+		{"auth_cache_ttl", "squid", checkAuthCacheTTL},
 		{"sudo_rules", "access", checkSudoRules},
 		{"autostart_writable", "access", checkAutostartWritable},
 		{"panel_user", "access", checkPanelUser},
@@ -241,6 +242,76 @@ func checkConfigDrift(_ context.Context, e Env) (Status, string) {
 		return Warn, fmt.Sprintf("+%d -%d lines since version #%d", d.Added, d.Removed, d.KnownID)
 	}
 	return OK, ""
+}
+
+// maxAuthCacheTTL is the longest login cache time considered safe: squid remembers a
+// successful proxy login that long, so a deleted account or a replaced password
+// keeps working for that time, and a reload does not clear the cache.
+const maxAuthCacheTTL = 10 * time.Minute
+
+// squid's default when auth_param basic credentialsttl is not set.
+const defaultAuthCacheTTL = 2 * time.Hour
+
+func checkAuthCacheTTL(_ context.Context, e Env) (Status, string) {
+	content, err := e.Mgr.ReadConfig()
+	if err != nil {
+		return Skip, err.Error()
+	}
+	ttl, text, hasAuth := credentialsTTL(content)
+	if !hasAuth {
+		return Skip, "proxy authentication is not configured"
+	}
+	if ttl > maxAuthCacheTTL {
+		return Warn, "credentialsttl " + text + ": a deleted account or an old password keeps working that long"
+	}
+	return OK, "credentialsttl " + text
+}
+
+// credentialsTTL reads the login cache time squid.conf will use for basic
+// authentication. hasAuth is false when no basic auth helper is configured. An
+// unset or unreadable value counts as squid's default (2 hours).
+func credentialsTTL(conf string) (ttl time.Duration, text string, hasAuth bool) {
+	ttl, text = defaultAuthCacheTTL, "2 hours (squid's default)"
+	for _, line := range strings.Split(conf, "\n") {
+		if i := strings.Index(line, "#"); i >= 0 {
+			line = line[:i]
+		}
+		f := strings.Fields(line)
+		if len(f) < 3 || f[0] != "auth_param" || f[1] != "basic" {
+			continue
+		}
+		switch f[2] {
+		case "program":
+			hasAuth = true
+		case "credentialsttl":
+			if d, ok := parseSquidDuration(f[3:]); ok {
+				ttl, text = d, strings.Join(f[3:], " ")
+			}
+		}
+	}
+	return ttl, text, hasAuth
+}
+
+// parseSquidDuration reads squid's "<number> <unit>" time format for the common units.
+func parseSquidDuration(f []string) (time.Duration, bool) {
+	if len(f) != 2 {
+		return 0, false
+	}
+	var n int
+	if _, err := fmt.Sscanf(f[0], "%d", &n); err != nil || n < 0 {
+		return 0, false
+	}
+	unit := map[string]time.Duration{
+		"second": time.Second, "seconds": time.Second,
+		"minute": time.Minute, "minutes": time.Minute,
+		"hour": time.Hour, "hours": time.Hour,
+		"day": 24 * time.Hour, "days": 24 * time.Hour,
+		"week": 7 * 24 * time.Hour, "weeks": 7 * 24 * time.Hour,
+	}[f[1]]
+	if unit == 0 {
+		return 0, false
+	}
+	return time.Duration(n) * unit, true
 }
 
 const (

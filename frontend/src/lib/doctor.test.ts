@@ -56,7 +56,7 @@ describe("infoFor", () => {
   it("has words for every check the backend can send", () => {
     // Keep in step with specs() in backend/internal/doctor/doctor.go.
     const ids = [
-      "squid_binary", "squid_running", "config_parses", "config_blocks", "config_drift", "sudo_rules", "autostart_writable", "panel_user",
+      "squid_binary", "squid_running", "config_parses", "config_blocks", "config_drift", "auth_cache_ttl", "sudo_rules", "autostart_writable", "panel_user",
       "config_writable", "blacklist_file", "blocklist_dir", "passwd_file", "access_log", "data_dir", "htpasswd_bin",
       "auth_helper", "disk_space", "cache_manager", "panel_https",
     ];

@@ -75,6 +75,20 @@ func main() {
 	}
 
 	userMgr := squid.NewUserManager(cfg.PasswdPath, cfg.AuthACL, cfg.BasicAuthHelper, cfg.HtpasswdBin, squidMgr)
+	if !squid.ValidCredentialsTTL(cfg.AuthCredentialsTTL) {
+		log.Printf("warning: SQUID_AUTH_CREDENTIALS_TTL=%q is not a valid time (e.g. \"1 minute\"); using %q", cfg.AuthCredentialsTTL, squid.DefaultCredentialsTTL)
+	}
+	userMgr.CredentialsTTL = cfg.AuthCredentialsTTL
+	// Earlier versions let squid remember a login for 2 hours, so a deleted account kept
+	// working that long. Shorten it once; a value set by hand is left alone.
+	if changed, err := userMgr.MigrateAuthDirectives(); err != nil {
+		log.Printf("warning: could not update the proxy login cache time: %v", err)
+	} else if changed {
+		log.Printf("proxy login cache time in squid.conf shortened from 2 hours to %s", userMgr.CredentialsTTL)
+		if err := squidMgr.Reconfigure(); err != nil {
+			log.Printf("warning: reload after updating the login cache time failed: %v", err)
+		}
+	}
 	restrictionMgr := squid.NewRestrictionManager(conn, squidMgr)
 	groupMgr := squid.NewGroupManager(conn)
 	accessMgr := squid.NewAccessManager(conn, squidMgr, cfg.BlocklistDir)

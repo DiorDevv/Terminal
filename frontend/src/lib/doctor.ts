@@ -58,6 +58,11 @@ export const checkInfo: Record<string, CheckInfo> = {
     fix: "«Config tarixi» da farqni ko'ring, keyin uni qabul qiling yoki panel bilgan oxirgi versiyaga qaytaring. Qaytarilgan o'zgarish ham tarixda saqlanadi.",
     link: { to: "/history", label: "Farqni ko'rish" },
   },
+  auth_cache_ttl: {
+    title: "O'chirilgan hisob va eski parol tez to'xtaydi",
+    why: "Squid muvaffaqiyatli loginni eslab qoladi. Muddat uzun bo'lsa, o'chirilgan hisob yoki almashtirilgan eski parol shu muddatgacha ishlayveradi, reload buni tozalamaydi.",
+    fix: "squid.conf'dagi `auth_param basic credentialsttl` ni `1 minute` qiling. Panel o'zi yozgan eski 2 soatlik qiymatni ishga tushganda yangilaydi; qo'lda yozilganini o'zingiz o'zgartiring.",
+  },
   sudo_rules: {
     title: "Panelga kerakli sudo ruxsatlari bor",
     why: "Panel root bo'lmagan foydalanuvchi sifatida ishlaydi. Squid'ni to'xtatish va qayta yuklash uchun sudoers'da aynan shu buyruqlar bo'lishi kerak.",

@@ -18,7 +18,13 @@ type UserManager struct {
 	ACLName     string
 	HelperPath  string
 	HtpasswdBin string
-	confMgr     *Manager
+	// CredentialsTTL is how long squid remembers a successful login
+	// ("auth_param basic credentialsttl"). It is also how long a deleted
+	// account or a replaced password keeps working, because squid does not ask
+	// the helper again until the cached login expires and a reload does not clear
+	// it. Empty means DefaultCredentialsTTL.
+	CredentialsTTL string
+	confMgr        *Manager
 
 	// mu serialises htpasswd runs, which rewrite the whole passwd file.
 	mu sync.Mutex
@@ -32,6 +38,27 @@ func NewUserManager(passwdPath, aclName, helperPath, htpasswdBin string, confMgr
 		HtpasswdBin: htpasswdBin,
 		confMgr:     confMgr,
 	}
+}
+
+// DefaultCredentialsTTL bounds how long a deleted account or an old password
+// still works. Squid's own default is 2 hours, which is far too long for that.
+const DefaultCredentialsTTL = "1 minute"
+
+// legacyCredentialsTTLLine is what earlier versions of the panel wrote.
+const legacyCredentialsTTLLine = "auth_param basic credentialsttl 2 hours"
+
+var credentialsTTLPattern = regexp.MustCompile(`^[1-9][0-9]{0,5} (second|seconds|minute|minutes|hour|hours)$`)
+
+// ValidCredentialsTTL reports whether s is a value squid accepts and the panel
+// is willing to write ("30 seconds", "1 minute", "2 hours").
+func ValidCredentialsTTL(s string) bool { return credentialsTTLPattern.MatchString(s) }
+
+func (u *UserManager) credentialsTTLLine() string {
+	ttl := u.CredentialsTTL
+	if !ValidCredentialsTTL(ttl) {
+		ttl = DefaultCredentialsTTL
+	}
+	return "auth_param basic credentialsttl " + ttl
 }
 
 var usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9_.-]{3,32}$`)
@@ -135,7 +162,7 @@ func (u *UserManager) EnsureAuthDirectives() error {
 		marker,
 		fmt.Sprintf("auth_param basic program %s %s", u.HelperPath, u.PasswdPath),
 		"auth_param basic realm Squid Proxy",
-		"auth_param basic credentialsttl 2 hours",
+		u.credentialsTTLLine(),
 		fmt.Sprintf("acl %s proxy_auth REQUIRED", u.ACLName),
 		fmt.Sprintf("http_access allow %s", u.ACLName),
 		"# --- end squidadmin ---",
@@ -150,4 +177,34 @@ func (u *UserManager) EnsureAuthDirectives() error {
 		lines = insertAt(lines, beforeFinalDenyAll(lines), block)
 		return strings.Join(lines, "\n"), nil
 	})
+}
+
+// MigrateAuthDirectives replaces the credentials cache time earlier versions
+// wrote (2 hours) with the configured one, inside the panel's own
+// authentication block only. A value someone set by hand is left alone, and
+// nothing is added when proxy authentication was never enabled. It reports
+// whether squid.conf changed, so the caller can reload.
+func (u *UserManager) MigrateAuthDirectives() (changed bool, err error) {
+	const marker = "# --- squidadmin: proxy authentication ---"
+	err = u.confMgr.Update("proxy authentication: credentials cache 2 hours -> "+u.credentialsTTLLine()[len("auth_param basic credentialsttl "):],
+		func(content string) (string, error) {
+			lines := strings.Split(content, "\n")
+			in := false
+			for i, l := range lines {
+				switch t := strings.TrimSpace(l); {
+				case t == marker:
+					in = true
+				case strings.HasPrefix(t, "# --- end squidadmin"):
+					in = false
+				case in && t == legacyCredentialsTTLLine:
+					lines[i] = u.credentialsTTLLine()
+					changed = true
+				}
+			}
+			if !changed {
+				return content, nil
+			}
+			return strings.Join(lines, "\n"), nil
+		})
+	return changed && err == nil, err
 }

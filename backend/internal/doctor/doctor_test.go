@@ -651,3 +651,49 @@ func TestConfigDrift(t *testing.T) {
 	os.Remove(f.env.Mgr.ConfPath)
 	expect(t, Run(context.Background(), f.env), "config_drift", Warn)
 }
+
+func TestAuthCacheTTL(t *testing.T) {
+	f := newFixture(t)
+	setConf := func(extra string) { write(t, f.env.Mgr.ConfPath, goodConf+extra, 0o644) }
+	auth := "auth_param basic program /usr/lib/squid/basic_ncsa_auth /etc/squid/passwd\n"
+
+	setConf("")
+	expect(t, Run(context.Background(), f.env), "auth_cache_ttl", Skip) // no proxy auth: not applicable
+
+	for _, tc := range []struct {
+		name, conf string
+		want       Status
+	}{
+		{"unset: squid's own default of 2 hours", auth, Warn},
+		{"the legacy 2 hours", auth + "auth_param basic credentialsttl 2 hours\n", Warn},
+		{"just over the limit", auth + "auth_param basic credentialsttl 11 minutes\n", Warn},
+		{"exactly the limit", auth + "auth_param basic credentialsttl 10 minutes\n", OK},
+		{"the panel's default", auth + "auth_param basic credentialsttl 1 minute\n", OK},
+		{"seconds", auth + "auth_param basic credentialsttl 30 seconds\n", OK},
+		{"a day", auth + "auth_param basic credentialsttl 1 day\n", Warn},
+		{"the last setting wins", auth + "auth_param basic credentialsttl 2 hours\nauth_param basic credentialsttl 1 minute\n", OK},
+		{"a commented-out line is ignored", auth + "# auth_param basic credentialsttl 30 seconds\n", Warn},
+		{"a trailing comment is ignored", auth + "auth_param basic credentialsttl 1 minute # short\n", OK},
+		{"an unreadable value counts as the default", auth + "auth_param basic credentialsttl soon\n", Warn},
+		{"another scheme's setting does not count", auth + "auth_param digest credentialsttl 1 minute\n", Warn},
+	} {
+		setConf(tc.conf)
+		if c := find(t, Run(context.Background(), f.env), "auth_cache_ttl"); c.Status != tc.want {
+			t.Errorf("%s: %s (%q), want %s", tc.name, c.Status, c.Detail, tc.want)
+		}
+	}
+
+	// The value shown is the one squid.conf really has, in every unit the parser knows.
+	for _, v := range []string{"1 week", "3 days", "2 hours", "5 minutes", "45 seconds"} {
+		setConf(auth + "auth_param basic credentialsttl " + v + "\n")
+		if c := find(t, Run(context.Background(), f.env), "auth_cache_ttl"); !strings.Contains(c.Detail, v) {
+			t.Errorf("detail for %q should show it: %q", v, c.Detail)
+		}
+	}
+
+	setConf(auth + "auth_param basic credentialsttl 2 hours\n")
+	c := find(t, Run(context.Background(), f.env), "auth_cache_ttl")
+	if !strings.Contains(c.Detail, "2 hours") || !strings.Contains(c.Detail, "keeps working") {
+		t.Errorf("detail should name the value and the consequence: %q", c.Detail)
+	}
+}

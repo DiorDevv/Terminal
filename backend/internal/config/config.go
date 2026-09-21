@@ -9,17 +9,20 @@ type Config struct {
 	Port string
 	// BindAddr is the interface to listen on; empty means all of them. Set it to
 	// 127.0.0.1 when a reverse proxy in front of the panel terminates HTTPS.
-	BindAddr        string
-	DBPath          string
-	SquidConfPath   string
-	SquidAccessLog  string
-	SquidBin        string
-	BlacklistPath   string
-	BlacklistACL    string
-	PasswdPath      string
-	AuthACL         string
-	HtpasswdBin     string
-	BasicAuthHelper string
+	BindAddr       string
+	DBPath         string
+	SquidConfPath  string
+	SquidAccessLog string
+	SquidBin       string
+	BlacklistPath  string
+	BlacklistACL   string
+	PasswdPath     string
+	AuthACL        string
+	// AuthCredentialsTTL is how long squid caches a successful proxy login; a
+	// deleted account or replaced password keeps working that long.
+	AuthCredentialsTTL string
+	HtpasswdBin        string
+	BasicAuthHelper    string
 
 	// AdminUsername/AdminPassword bootstrap the first panel account, only
 	// when the panel has no users yet. If AdminPassword is empty or weak a
@@ -107,6 +110,7 @@ func Load() Config {
 		BlacklistACL:           envOr("SQUID_BLACKLIST_ACL", "blocked_sites"),
 		PasswdPath:             envOr("SQUID_PASSWD_PATH", "/etc/squid/passwd"),
 		AuthACL:                envOr("SQUID_AUTH_ACL", "authenticated_users"),
+		AuthCredentialsTTL:     envOr("SQUID_AUTH_CREDENTIALS_TTL", "1 minute"),
 		HtpasswdBin:            envOr("HTPASSWD_BIN", "htpasswd"),
 		BasicAuthHelper:        envOr("SQUID_BASIC_AUTH_HELPER", "/usr/lib/squid/basic_ncsa_auth"),
 		AdminUsername:          envOr("ADMIN_USERNAME", "admin"),

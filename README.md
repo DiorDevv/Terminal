@@ -112,6 +112,7 @@ Panel `X-Forwarded-For`ga faqat `TRUSTED_PROXIES` (odatda `127.0.0.1`) dan ishon
 | `SQUID_CONF_PATH` | `/etc/squid/squid.conf` | Squid konfiguratsiyasi |
 | `SQUID_ACCESS_LOG` / `SQUID_LOG_DIR` | `/var/log/squid/access.log` | Statistika manbai / log papkasi |
 | `SQUID_BIN` / `SQUID_SERVICE` / `SYSTEMCTL_BIN` | `squid` | Buyruq va xizmat nomlari |
+| `SQUID_AUTH_CREDENTIALS_TTL` | `1 minute` | Squid muvaffaqiyatli proxy loginni shuncha eslab qoladi. O'chirilgan hisob va almashtirilgan eski parol **shu muddatgacha ishlayveradi** (reload keshni tozalamaydi). Squid'ning standarti 2 soat, shuning uchun qisqartirilgan; eski o'rnatishdagi 2 soatlik qiymat panel ishga tushganda yangilanadi |
 | `SQUID_MANAGER` / `SQUID_USE_SUDO` | `auto` / `false` | `systemd` yoki `direct`; sudo orqali ishga tushirish (o'rnatuvchi `true` qo'yadi) |
 | `SQUID_PASSWD_PATH`, `SQUID_BLACKLIST_PATH`, `SQUID_BLOCKLIST_DIR` | `/etc/squid/...` | Panel boshqaradigan fayllar |
 | `SQUID_MANAGER_URL` | `http://127.0.0.1:3128/squid-internal-mgr/info` | Jonli Squid ma'lumotlari |
@@ -155,6 +156,21 @@ Avval **Tizim tekshiruvi** sahifasini oching (administrator): ko'pchilik muammol
 | "Squid'ning jonli ma'lumotlarini olib bo'lmadi" | Cache manager faqat `localhost`dan ochiq; `SQUID_MANAGER_URL` va `http_port`ni tekshiring |
 | Kirishdan keyin darhol chiqarib yuboradi | HTTPS orqasida `COOKIE_SECURE=true` va `Host` sarlavhasi to'g'ri uzatilganini tekshiring |
 | Kvota bloklashi kechikadi | Hajm `access.log`dan hisoblanadi: kvota to'lgach 30–60 soniya ichida bloklanadi |
+
+## Sinov maydoni (o'zingiz sinab ko'rish uchun)
+
+Panelni haqiqiy Squid'ga tegmasdan sinash uchun alohida nusxa: o'z Squid'i (`:3129`), o'z paneli
+(`http://localhost:18090`), hammasi bitta papkada (`~/.squidadmin-playground`) va root'siz ishlaydi.
+
+```bash
+scripts/build.sh                    # bir marta (bin/squidadmin-backend)
+scripts/playground.sh start         # ishga tushirish; manzil va parolni ko'rsatadi
+scripts/playground.sh test          # saqlangan sinov: saytni bloklash, LAN'dan login, parol almashtirish...
+scripts/playground.sh info | status | stop | reset
+```
+
+Brauzerda HTTP proksini `127.0.0.1:3129` ga qo'ying va panelda o'zgartirish qilib, natijani darhol ko'ring.
+`test` haqiqiy proksi orqali tekshiradi: `deploy/e2e/playground_check.py` ga o'z tekshiruvingizni qo'shishingiz mumkin.
 
 ## Ishlab chiqish
 
