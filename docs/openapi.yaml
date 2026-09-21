@@ -169,8 +169,12 @@ paths:
   /squid/reconfigure:
     post: { summary: Reload squid.conf (verified, rolled back on failure), x-role: operator, responses: { "200": { description: ok } } }
   /squid/config:
-    get: { summary: The raw squid.conf, x-role: admin, responses: { "200": { description: "{content}" } } }
-    put: { summary: Replace squid.conf (validated with squid -k parse; history entry), x-role: admin, responses: { "200": { description: saved }, "422": { description: squid rejected the configuration } } }
+    get: { summary: The raw squid.conf, x-role: admin, responses: { "200": { description: "{content, revision}" } } }
+    put:
+      summary: Replace squid.conf (validated with squid -k parse; history entry)
+      description: "Body `{content, revision}`. `revision` is the one GET returned; if the file changed since, the save is refused with 409 and nothing is written, so two editors cannot silently overwrite each other. Omit it to replace unconditionally. The response carries the new `revision`."
+      x-role: admin
+      responses: { "200": { description: "{status, revision}" }, "409": { description: squid.conf changed since it was loaded }, "422": { description: squid rejected the configuration } }
   /squid/history:
     get: { summary: Saved configuration versions, x-role: admin, responses: { "200": { description: "{versions}" } } }
   /squid/history/{id}:

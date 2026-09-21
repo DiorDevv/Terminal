@@ -1,6 +1,8 @@
 package squid
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -134,6 +136,29 @@ func (m *Manager) Update(comment string, fn func(current string) (string, error)
 		}
 	}
 	return nil
+}
+
+// ErrConflict means squid.conf changed after the caller loaded it.
+var ErrConflict = errors.New("squid.conf changed since it was loaded")
+
+// Revision identifies one exact content of squid.conf. The raw editor sends the
+// revision it loaded, so a save based on an outdated copy can be refused.
+func Revision(content string) string {
+	sum := sha256.Sum256([]byte(content))
+	return hex.EncodeToString(sum[:8])
+}
+
+// WriteConfigIfMatch replaces squid.conf with content, but only if the file
+// still has the given revision; otherwise it returns ErrConflict and writes
+// nothing (two people editing from the same starting point cannot silently
+// overwrite each other). An empty revision skips the check.
+func (m *Manager) WriteConfigIfMatch(revision, content string) error {
+	return m.Update("manual edit in config editor", func(current string) (string, error) {
+		if revision != "" && Revision(current) != revision {
+			return "", ErrConflict
+		}
+		return content, nil
+	})
 }
 
 // WriteConfig replaces squid.conf with content (the raw config editor).

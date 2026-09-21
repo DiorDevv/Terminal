@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -28,11 +29,15 @@ func (h *SquidHandler) GetConfig(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"content": content})
+	c.JSON(http.StatusOK, gin.H{"content": content, "revision": squid.Revision(content)})
 }
 
 type updateConfigRequest struct {
 	Content string `json:"content" binding:"required"`
+	// Revision is the revision the editor loaded. When it no longer matches the
+	// file, the save is refused (409) instead of overwriting someone else's edit.
+	// Omitted by scripts: the file is then replaced unconditionally.
+	Revision string `json:"revision"`
 }
 
 func (h *SquidHandler) UpdateConfig(c *gin.Context) {
@@ -42,12 +47,19 @@ func (h *SquidHandler) UpdateConfig(c *gin.Context) {
 		return
 	}
 
-	if err := h.mgr.WriteConfig(req.Content); err != nil {
+	if err := h.mgr.WriteConfigIfMatch(req.Revision, req.Content); err != nil {
+		if errors.Is(err, squid.ErrConflict) {
+			c.JSON(http.StatusConflict, gin.H{
+				"error": "squid.conf was changed by someone or something else after you opened it; reload it and apply your edit again",
+				"code":  "conflict",
+			})
+			return
+		}
 		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"status": "saved"})
+	c.JSON(http.StatusOK, gin.H{"status": "saved", "revision": squid.Revision(req.Content)})
 }
 
 func (h *SquidHandler) Reconfigure(c *gin.Context) {
