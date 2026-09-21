@@ -217,7 +217,11 @@ RestartSec=2
 PrivateTmp=yes
 ProtectHome=yes
 ProtectSystem=full
-ReadWritePaths=${SQUID_DIR} ${DATA_DIR}
+# The two extra paths are only for the sudo child of "systemctl enable/disable squid",
+# which writes symlinks under /etc/systemd/system and /etc/rc*.d (read-only under
+# ProtectSystem=full). A leading "-" makes a path optional (rc*.d differs per distro).
+# The panel process itself gains no new command: sudoers still allows only the fixed list.
+ReadWritePaths=${SQUID_DIR} ${DATA_DIR} /etc/systemd/system -/etc/rc0.d -/etc/rc1.d -/etc/rc2.d -/etc/rc3.d -/etc/rc4.d -/etc/rc5.d -/etc/rc6.d -/etc/rcS.d
 ProtectKernelTunables=yes
 ProtectControlGroups=yes
 RestrictNamespaces=yes

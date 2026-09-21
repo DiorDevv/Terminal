@@ -76,12 +76,10 @@ test("restart goes through a confirmation and the proxy is back afterwards", asy
   await expect.poll(viaSquid, { timeout: 40_000 }).toBe("200");
 });
 
-// KNOWN PROBLEM, found by this test in a real browser: on a server installed with deploy/install.sh
-// the switch answers 422 and nothing changes. The unit runs with ProtectSystem=full, so /etc is
-// read-only for the sudo child, and "systemctl enable squid" cannot write its symlinks under
-// /etc/systemd/system and /etc/rc*.d. Start/stop/restart are unaffected (they go through D-Bus).
-// Fixing it means widening ReadWritePaths in the unit, a security decision left to the owner.
-test.fixme("start on boot: the switch really enables and disables squid's autostart", async ({ page }) => {
+// Regression test: with ProtectSystem=full the switch used to answer 422 because
+// `systemctl enable squid` could not write under /etc/systemd/system and /etc/rc*.d.
+// deploy/install.sh now lists those paths in ReadWritePaths; re-run it to pick the fix up.
+test("start on boot: the switch really enables and disables squid's autostart", async ({ page }) => {
   await page.goto("/");
   const enabled = async () => {
     const j = (await api(page, "GET", "/squid/service")).json;
