@@ -1,5 +1,6 @@
 import { AlertTriangle, CheckCircle2, ChevronRight, RefreshCw, ShieldAlert, Stethoscope, XCircle } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { IconBadge } from "../components/ui/IconBadge";
@@ -40,6 +41,15 @@ function ProblemCard({ check }: { check: Check }) {
             <p className="text-[11px] font-medium uppercase tracking-wide text-neutral-500">Nima qilish kerak</p>
             <p className="mt-1 text-sm leading-relaxed text-neutral-200">{renderCode(info.fix)}</p>
           </div>
+
+          {info.link && (
+            <Link
+              to={info.link.to}
+              className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-sm font-medium text-neutral-200 transition-colors hover:border-white/20 hover:bg-white/[0.08]"
+            >
+              {info.link.label}
+            </Link>
+          )}
 
           {lines.length > 0 && (
             <div className="mt-3">

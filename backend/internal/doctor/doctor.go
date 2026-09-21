@@ -113,6 +113,7 @@ func specs() []spec {
 		{"squid_running", "squid", checkSquidRunning},
 		{"config_parses", "squid", checkConfigParses},
 		{"config_blocks", "squid", checkConfigBlocks},
+		{"config_drift", "squid", checkConfigDrift},
 		{"sudo_rules", "access", checkSudoRules},
 		{"autostart_writable", "access", checkAutostartWritable},
 		{"panel_user", "access", checkPanelUser},
@@ -221,6 +222,23 @@ func checkConfigBlocks(_ context.Context, e Env) (Status, string) {
 	}
 	if problem := unbalancedBlocks(content); problem != "" {
 		return Fail, problem
+	}
+	return OK, ""
+}
+
+// checkConfigDrift notices a squid.conf that was changed behind the panel's back
+// (hand edit, package upgrade). Without a config history there is nothing to
+// compare with, so it does not apply.
+func checkConfigDrift(_ context.Context, e Env) (Status, string) {
+	if e.Mgr.History() == nil {
+		return Skip, "config history is not enabled"
+	}
+	d, err := e.Mgr.CheckDrift()
+	if err != nil {
+		return Warn, err.Error()
+	}
+	if d.Detected {
+		return Warn, fmt.Sprintf("+%d -%d lines since version #%d", d.Added, d.Removed, d.KnownID)
 	}
 	return OK, ""
 }

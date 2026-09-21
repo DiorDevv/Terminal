@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"squidadmin/backend/internal/db"
 	"squidadmin/backend/internal/monitor"
 	"squidadmin/backend/internal/squid"
 )
@@ -615,4 +616,38 @@ func TestRootIsFlagged(t *testing.T) {
 	if c.Status != want {
 		t.Errorf("panel_user = %s, want %s for euid %d", c.Status, want, os.Geteuid())
 	}
+}
+
+func TestConfigDrift(t *testing.T) {
+	f := newFixture(t)
+
+	// No history: nothing to compare with, so the check does not apply.
+	expect(t, Run(context.Background(), f.env), "config_drift", Skip)
+
+	conn, err := db.Open(filepath.Join(f.dir, "drift.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	f.env.Mgr.SetHistory(squid.NewSQLHistory(conn))
+	if err := f.env.Mgr.EnsureBaseline(); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, Run(context.Background(), f.env), "config_drift", OK)
+
+	// Someone edits squid.conf by hand.
+	write(t, f.env.Mgr.ConfPath, goodConf+"# by hand\n", 0o644)
+	c := expect(t, Run(context.Background(), f.env), "config_drift", Warn)
+	if !strings.Contains(c.Detail, "+1 -0") || !strings.Contains(c.Detail, "#1") {
+		t.Errorf("detail should carry the line counts and the known version: %q", c.Detail)
+	}
+
+	if err := f.env.Mgr.AcceptDrift(); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, Run(context.Background(), f.env), "config_drift", OK)
+
+	// A config the panel cannot read is reported, not hidden.
+	os.Remove(f.env.Mgr.ConfPath)
+	expect(t, Run(context.Background(), f.env), "config_drift", Warn)
 }

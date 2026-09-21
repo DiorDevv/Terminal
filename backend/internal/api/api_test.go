@@ -37,6 +37,7 @@ type env struct {
 	auth     *auth.Service
 	confPath string
 	passwd   string
+	mgr      *squid.Manager
 }
 
 func newEnv(t *testing.T) *env {
@@ -88,6 +89,7 @@ func newEnv(t *testing.T) *env {
 		AuditHandler:      handlers.NewAuditHandler(store),
 		BlacklistHandler:  handlers.NewBlacklistHandler(blacklist, mgr),
 		ServiceHandler:    handlers.NewServiceHandler(mgr),
+		HistoryHandler:    handlers.NewHistoryHandler(mgr),
 		SettingsHandler:   handlers.NewSettingsHandler(mgr),
 		AccessHandler:     handlers.NewAccessHandler(access, mgr, squid.PolicyEnv{BlacklistACL: "blocked_sites"}),
 		BlocklistsHandler: handlers.NewBlocklistsHandler(blocklists, mgr),
@@ -95,7 +97,7 @@ func newEnv(t *testing.T) *env {
 		AllowedOrigins:    []string{frontend},
 		TrustedProxies:    []string{"127.0.0.1"},
 	})
-	return &env{t: t, router: r, conn: conn, auth: authSvc, confPath: confPath, passwd: passwd}
+	return &env{t: t, router: r, conn: conn, auth: authSvc, confPath: confPath, passwd: passwd, mgr: mgr}
 }
 
 type req struct {

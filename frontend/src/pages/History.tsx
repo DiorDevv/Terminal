@@ -1,4 +1,4 @@
-import { FileDiff, History as HistoryIcon, RotateCcw } from "lucide-react";
+import { AlertTriangle, Check, FileDiff, History as HistoryIcon, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useConfirm } from "../components/ConfirmDialog";
 import { Button } from "../components/ui/Button";
@@ -8,6 +8,7 @@ import { PageHeader } from "../components/ui/PageHeader";
 import { ListSkeleton, Skeleton } from "../components/ui/Skeleton";
 import { api } from "../lib/api";
 import { diffLines, diffStats, toHunks } from "../lib/diff";
+import { type Drift, driftSummary, isOutsideEntry } from "../lib/drift";
 import { formatDateTime, timeAgo } from "../lib/format";
 import { useToast } from "../lib/toast";
 
@@ -35,16 +36,20 @@ export default function History() {
   const [loading, setLoading] = useState(true);
   const [loadingDiff, setLoadingDiff] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const [drift, setDrift] = useState<Drift | null>(null);
+  const [accepting, setAccepting] = useState(false);
   const toast = useToast();
   const confirm = useConfirm();
 
   const load = useCallback(async () => {
-    const [list, conf] = await Promise.all([
+    const [list, conf, d] = await Promise.all([
       api.get<{ versions: Version[] }>("/squid/history"),
       api.get<{ content: string }>("/squid/config"),
+      api.get<Drift>("/squid/drift"),
     ]);
     setVersions(list.data.versions);
     setCurrent(conf.data.content);
+    setDrift(d.data);
   }, []);
 
   useEffect(() => {
@@ -109,7 +114,21 @@ export default function History() {
     }
   }
 
+  async function acceptDrift() {
+    setAccepting(true);
+    try {
+      await api.post("/squid/drift/accept");
+      toast.success("O'zgarish qabul qilindi va tarixga yozildi");
+      await load();
+    } catch (err: any) {
+      toast.error(err.response?.data?.error ?? "Qabul qilib bo'lmadi");
+    } finally {
+      setAccepting(false);
+    }
+  }
+
   const latestId = versions[0]?.id;
+  const drifted = drift?.detected === true;
 
   return (
     <div>
@@ -118,6 +137,35 @@ export default function History() {
         title="Konfiguratsiya tarixi"
         description="squid.conf'ga kiritilgan har bir o'zgarish saqlanadi. Istalgan versiyani ko'rib, farqini tekshirib, bir tugma bilan qaytarishingiz mumkin."
       />
+
+      {drifted && drift && (
+        <div
+          className="mb-4 rounded-2xl border border-amber-500/25 bg-amber-500/[0.06] p-4"
+          data-testid="drift-banner"
+          role="status"
+        >
+          <div className="flex items-start gap-3">
+            <AlertTriangle size={19} className="mt-0.5 shrink-0 text-amber-400" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-amber-100">squid.conf panel tashqarisida o'zgartirilgan</p>
+              <p className="mt-1 text-sm leading-relaxed text-neutral-300">
+                Fayl panel oxirgi bilgan holatdan farq qiladi: {driftSummary(drift)}
+                {drift.modified_at > 0 && <> ({formatDateTime(new Date(drift.modified_at * 1000).toISOString())})</>}. Sabab qo'lda
+                tahrir, paket yangilanishi yoki boshqa dastur bo'lishi mumkin. Qabul qilsangiz fayl o'zgarmaydi, faqat tarixga yoziladi.
+                Qaytarsangiz, panel bilgan versiya tiklanadi (tashqi o'zgarish ham tarixda qoladi).
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button variant="secondary" onClick={() => setSelectedId(drift.known_id)} icon={<FileDiff size={14} />}>
+                  Farqni ko'rish
+                </Button>
+                <Button onClick={acceptDrift} disabled={accepting} icon={<Check size={14} />}>
+                  {accepting ? "Yozilmoqda…" : "Qabul qilish"}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-[300px_1fr]">
         <Card className="overflow-hidden">
@@ -143,11 +191,18 @@ export default function History() {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono text-xs text-indigo-300">#{v.id}</span>
-                      {v.id === latestId && (
-                        <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-400">
-                          joriy
-                        </span>
-                      )}
+                      <span className="flex items-center gap-1.5">
+                        {isOutsideEntry(v.comment) && (
+                          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                            tashqaridan
+                          </span>
+                        )}
+                        {v.id === latestId && !drifted && (
+                          <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-400">
+                            joriy
+                          </span>
+                        )}
+                      </span>
                     </div>
                     <div className="mt-1 text-[13px] leading-snug text-neutral-200">{v.comment}</div>
                     <div className="mt-1 text-[11px] text-neutral-500" title={formatDateTime(v.created_at)}>
@@ -192,6 +247,11 @@ export default function History() {
               </div>
 
               <div className="border-b border-white/[0.06] px-5 py-2.5 text-xs text-neutral-400">
+                {drifted && selected.id === drift?.known_id && (
+                  <span className="mb-1 block text-amber-300">
+                    Bu panel oxirgi bilgan versiya. Qaytarilsa tashqaridan qilingan o'zgarish bekor bo'ladi.
+                  </span>
+                )}
                 Qaytarilsa nima o'zgaradi (joriy → #{selected.id}):{" "}
                 <span className="font-medium text-emerald-400">+{diff.stats.added}</span>{" "}
                 <span className="font-medium text-red-400">−{diff.stats.removed}</span> qator

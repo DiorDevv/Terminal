@@ -2,9 +2,13 @@ package squid
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 )
+
+// ErrNoVersions means the history is still empty.
+var ErrNoVersions = errors.New("no saved versions")
 
 // Version is one saved snapshot of squid.conf.
 type Version struct {
@@ -23,6 +27,8 @@ type History interface {
 	// List returns the newest snapshots first, without their content.
 	List(limit int) ([]Version, error)
 	Get(id int64) (Version, error)
+	// Latest returns the newest snapshot with its content, or ErrNoVersions.
+	Latest() (Version, error)
 }
 
 // maxVersions bounds how many snapshots are kept; older ones are pruned.
@@ -81,6 +87,22 @@ func (h *SQLHistory) Get(id int64) (Version, error) {
 	err := h.db.QueryRow(
 		`SELECT id, created_at, comment, length(content), content FROM config_versions WHERE id = ?`, id,
 	).Scan(&v.ID, &ts, &v.Comment, &v.Size, &v.Content)
+	if err != nil {
+		return Version{}, err
+	}
+	v.CreatedAt = time.Unix(ts, 0).UTC()
+	return v, nil
+}
+
+func (h *SQLHistory) Latest() (Version, error) {
+	var v Version
+	var ts int64
+	err := h.db.QueryRow(
+		`SELECT id, created_at, comment, length(content), content FROM config_versions ORDER BY id DESC LIMIT 1`,
+	).Scan(&v.ID, &ts, &v.Comment, &v.Size, &v.Content)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Version{}, ErrNoVersions
+	}
 	if err != nil {
 		return Version{}, err
 	}

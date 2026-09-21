@@ -183,6 +183,14 @@ paths:
       description: "Returns `{status, summary, checks[], generated_at}`. Each check has a stable `id`, a `group`, a `status` (ok, warn, fail, skip) and a raw technical `detail`. Names paths and privileges of the host, so admin only."
       x-role: admin
       responses: { "200": { description: report } }
+  /squid/drift:
+    get:
+      summary: Whether squid.conf was changed outside the panel
+      description: "Returns `{detected, known_id, known_at, modified_at, added, removed}`. `known_id` is the newest history version, the state the panel last knew; fetch it and `/squid/config` to show the diff. Reports no drift while a change is in progress."
+      x-role: admin
+      responses: { "200": { description: drift state } }
+  /squid/drift/accept:
+    post: { summary: Accept the file as it is now (records it in the history; changes nothing on disk), x-role: admin, responses: { "200": { description: accepted }, "422": { description: history is not enabled or the config is unreadable } } }
   /squid/settings:
     get: { summary: Squid settings as form fields with current values, x-role: operator, responses: { "200": { description: "{settings, groups}" } } }
     put:

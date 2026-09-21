@@ -56,7 +56,7 @@ describe("infoFor", () => {
   it("has words for every check the backend can send", () => {
     // Keep in step with specs() in backend/internal/doctor/doctor.go.
     const ids = [
-      "squid_binary", "squid_running", "config_parses", "config_blocks", "sudo_rules", "autostart_writable", "panel_user",
+      "squid_binary", "squid_running", "config_parses", "config_blocks", "config_drift", "sudo_rules", "autostart_writable", "panel_user",
       "config_writable", "blacklist_file", "blocklist_dir", "passwd_file", "access_log", "data_dir", "htpasswd_bin",
       "auth_helper", "disk_space", "cache_manager", "panel_https",
     ];
@@ -68,6 +68,12 @@ describe("infoFor", () => {
       expect(info.fix.length, id).toBeGreaterThan(10);
     }
     expect(Object.keys(checkInfo).sort()).toEqual([...ids].sort());
+  });
+  it("links a problem to the page that fixes it, only where there is one", () => {
+    expect(checkInfo.config_drift.link).toEqual({ to: "/history", label: expect.any(String) });
+    for (const [id, info] of Object.entries(checkInfo)) {
+      if (info.link) expect(info.link.to.startsWith("/"), id).toBe(true);
+    }
   });
   it("falls back for an id from a newer server instead of showing nothing", () => {
     expect(infoFor(c("brand_new", "warn")).title).toBe("brand_new");

@@ -174,6 +174,8 @@ func NewRouter(d Deps) *gin.Engine {
 		admin.GET("/squid/history", d.HistoryHandler.List)
 		admin.GET("/squid/history/:id", d.HistoryHandler.Get)
 		admin.POST("/squid/history/:id/restore", d.HistoryHandler.Restore)
+		admin.GET("/squid/drift", d.HistoryHandler.Drift)
+		admin.POST("/squid/drift/accept", d.HistoryHandler.AcceptDrift)
 
 		admin.GET("/panel/users", d.PanelUsersHandler.List)
 		admin.POST("/panel/users", d.PanelUsersHandler.Create)

@@ -27,6 +27,7 @@ npx playwright test                   # ko'rinmas (headless)
 | O'zgaruvchi    | Ma'nosi                                                                 |
 | -------------- | ----------------------------------------------------------------------- |
 | `BASE_URL`     | panel manzili (standart `http://localhost:8080`)                        |
+| `E2E_SQUID_CONF` | `squid.conf` yo'li, `16-config-drift` uchun (standart `/etc/squid/squid.conf`; yozish huquqi bo'lmasa o'tkazib yuboriladi) |
 | `E2E_ADMIN_PW` | admin'ning bir martalik boshlang'ich paroli (**01-auth uchun majburiy**) |
 | `SLOWMO`       | har bir harakatdan oldin kutish, millisekund                            |
 
@@ -49,6 +50,7 @@ npx playwright test                   # ko'rinmas (headless)
 | `13-alerts` | ogohlantirishlar, haqiqiy uzilish va webhook |
 | `14-dashboard` | to'xtatish/ishga tushirish/qayta yuklash, LAN |
 | `15-system-check` | Tizim tekshiruvi: har bir tekshiruv serverdagi holat bilan bir xil, buzilgan bo'lim aniqlanadi va tuzatilgach yo'qoladi, Dashboard xabari |
+| `16-config-drift` | `squid.conf` diskda panel tashqarisidan o'zgartiriladi: aniqlanadi, qabul qilinadi yoki qaytariladi (config fayliga yozish huquqi kerak: `E2E_SQUID_CONF`, aks holda o'tkazib yuboriladi) |
 
 ## Ehtiyot bo'ling
 

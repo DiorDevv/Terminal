@@ -75,3 +75,26 @@ func (h *HistoryHandler) Restore(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, resp)
 }
+
+// Drift reports whether squid.conf was changed by something other than the
+// panel (see squid.Drift). The diff itself is fetched by the interface from
+// /squid/config and /squid/history/:id, so this stays a small poll-friendly answer.
+func (h *HistoryHandler) Drift(c *gin.Context) {
+	d, err := h.mgr.CheckDrift()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, d)
+}
+
+// AcceptDrift records squid.conf as it is now as the panel's known state. It
+// changes nothing on disk. To undo an outside change instead, restore the
+// version named in Drift.known_id through /squid/history/:id/restore.
+func (h *HistoryHandler) AcceptDrift(c *gin.Context) {
+	if err := h.mgr.AcceptDrift(); err != nil {
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"status": "accepted"})
+}

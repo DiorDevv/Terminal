@@ -107,6 +107,7 @@ func (m *Manager) Update(comment string, fn func(current string) (string, error)
 	if err != nil {
 		return err
 	}
+	m.recordOutsideChange(current)
 
 	next, err := fn(current)
 	if err != nil {

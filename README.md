@@ -11,14 +11,14 @@ boshqarmaydi (bir nechta serverni boshqarish hozircha yo'q).
 
 | Bo'lim | Nima qiladi |
 |---|---|
-| **Xavfsiz o'zgartirish** | Har o'zgarish `squid -k parse` bilan tekshiriladi, reload'dan keyin Squid o'lsa config avtomatik qaytariladi, har versiya tarixda saqlanadi |
+| **Xavfsiz o'zgartirish** | Har o'zgarish `squid -k parse` bilan tekshiriladi, reload'dan keyin Squid o'lsa config avtomatik qaytariladi, har versiya tarixda saqlanadi; panel tashqarisidagi o'zgarish aniqlanadi (qabul qilish yoki qaytarish mumkin) |
 | **Squid sozlamalari** | Portlar, kesh, timeout, DNS, yuqori proksi va boshqalar formalar bilan; joriy qiymatlar `squid.conf`dan o'qiladi |
 | **Kirish qoidalari** | ACL'lar, tartiblangan qoidalar, shablonlar (oq ro'yxat, kalit so'z, foydalanuvchiga bog'liq), tashqi blocklist manbalari; **siyosat ko'rinishi** va so'rov **sinovchisi** ("nega bu so'rov o'tdi/bloklandi?") |
 | **Proxy foydalanuvchilari** | Qo'shish, o'chirmasdan to'xtatish, amal qilish muddati, kunlik hajm kvotasi, guruhlar, CSV import/eksport |
 | **Cheklovlar** | Tezlik (`delay_pools`) va bitta fayl hajmi (`reply_body_max_size`) |
 | **Statistika** | `access.log`dan trafik, keshdan olinganlar, bloklashlar, top saytlar/qurilmalar/foydalanuvchilar, jonli Squid ma'lumotlari, disk, log aylantirish |
 | **Ogohlantirishlar** | Squid to'xtasa, disk to'lsa, bloklashlar yoki xatolar ko'paysa: Telegram, webhook, e-pochta |
-| **Tizim tekshiruvi** | Panel o'rnatilgan muhitni o'zi tekshiradi (18 ta tekshiruv): Squid va config, sudo ruxsatlari, fayllarga yozish, log o'qilishi, disk, HTTPS. Har bir muammo uchun sababi va nima qilish kerakligi yoziladi; Dashboard'da xabar chiqadi (administrator uchun) |
+| **Tizim tekshiruvi** | Panel o'rnatilgan muhitni o'zi tekshiradi (18 ta tekshiruv): Squid va config, sudo ruxsatlari, fayllarga yozish, log o'qilishi, disk, HTTPS. Har bir muammo uchun sababi va nima qilish kerakligi yoziladi; Dashboard'da xabar chiqadi (administrator uchun). `squid.conf` panel tashqarisida o'zgarsa (qo'lda tahrir, paket yangilanishi) buni ham ko'rsatadi |
 | **Boshqaruv** | Rollar (kuzatuvchi / operator / admin), audit log, sessiyalar, majburiy parol almashtirish, blokirovka |
 
 ## Talablar

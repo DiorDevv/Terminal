@@ -25,6 +25,8 @@ export interface CheckInfo {
   why: string;
   /** What to do when it is not ok. */
   fix: string;
+  /** A page where the problem can be dealt with, shown as a button on the card. */
+  link?: { to: string; label: string };
 }
 
 const REINSTALL = "sudo ./deploy/install.sh --bin bin/squidadmin-backend";
@@ -49,6 +51,12 @@ export const checkInfo: Record<string, CheckInfo> = {
     title: "Panel bo'limlari butun",
     why: "Panel o'z bo'limlarini `# --- squidadmin` belgilaridan topadi. Belgi buzilsa, noto'g'ri qatorlarni qayta yozishi mumkin.",
     fix: "«Konfiguratsiya» da har bir `# --- squidadmin: ...` uchun `# --- end squidadmin...` borligini tekshiring yoki «Config tarixi» dan oldingi versiyani tiklang.",
+  },
+  config_drift: {
+    title: "squid.conf panel tashqarisida o'zgarmagan",
+    why: "Fayl qo'lda tahrirlangan yoki boshqa dastur o'zgartirgan. Panel bilmagan o'zgarish kutilmagan qoidalarga olib kelishi mumkin.",
+    fix: "«Config tarixi» da farqni ko'ring, keyin uni qabul qiling yoki panel bilgan oxirgi versiyaga qaytaring. Qaytarilgan o'zgarish ham tarixda saqlanadi.",
+    link: { to: "/history", label: "Farqni ko'rish" },
   },
   sudo_rules: {
     title: "Panelga kerakli sudo ruxsatlari bor",
