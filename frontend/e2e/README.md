@@ -48,6 +48,7 @@ npx playwright test                   # ko'rinmas (headless)
 | `12-account-settings` | o'z parolini almashtirish, sessiyalarni tugatish |
 | `13-alerts` | ogohlantirishlar, haqiqiy uzilish va webhook |
 | `14-dashboard` | to'xtatish/ishga tushirish/qayta yuklash, LAN |
+| `15-system-check` | Tizim tekshiruvi: har bir tekshiruv serverdagi holat bilan bir xil, buzilgan bo'lim aniqlanadi va tuzatilgach yo'qoladi, Dashboard xabari |
 
 ## Ehtiyot bo'ling
 

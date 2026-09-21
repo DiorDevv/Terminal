@@ -1,5 +1,7 @@
 import {
   Activity,
+  AlertTriangle,
+  ArrowRight,
   Clock3,
   LayoutDashboard,
   MemoryStick,
@@ -18,6 +20,7 @@ import { Button } from "../components/ui/Button";
 import { PageHeader } from "../components/ui/PageHeader";
 import { StatCard } from "../components/ui/StatCard";
 import { api } from "../lib/api";
+import { useDoctorSummary } from "../lib/useDoctorSummary";
 import { useAuth } from "../lib/auth";
 import { Link } from "react-router-dom";
 import { formatBytes, formatUptime } from "../lib/format";
@@ -121,6 +124,7 @@ export default function Dashboard() {
   const toast = useToast();
   const confirm = useConfirm();
   const { can } = useAuth();
+  const doctor = useDoctorSummary();
 
   const fetchService = useCallback(async () => {
     try {
@@ -211,6 +215,26 @@ export default function Dashboard() {
         title="Dashboard"
         description="Squid proxy holati va asosiy sozlamalarga umumiy nazar"
       />
+
+      {doctor && doctor.count > 0 && (
+        <Link
+          to="/system"
+          data-testid="doctor-notice"
+          className={`mb-4 flex items-center gap-3 rounded-xl border px-4 py-3 text-sm transition-colors ${
+            doctor.failing > 0
+              ? "border-red-500/25 bg-red-500/[0.06] text-red-200 hover:bg-red-500/10"
+              : "border-amber-500/25 bg-amber-500/[0.06] text-amber-200 hover:bg-amber-500/10"
+          }`}
+        >
+          <AlertTriangle size={17} className="shrink-0" />
+          <span className="flex-1">
+            Tizim tekshiruvi: <b>{doctor.count} ta</b> {doctor.failing > 0 ? "muammo va ogohlantirish bor" : "e'tibor talab qiladi"}
+          </span>
+          <span className="inline-flex items-center gap-1 text-xs font-medium">
+            Ko'rish <ArrowRight size={14} />
+          </span>
+        </Link>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <StatCard

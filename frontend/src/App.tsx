@@ -23,6 +23,7 @@ import PanelUsers from "./pages/PanelUsers";
 import Restrictions from "./pages/Restrictions";
 import Settings from "./pages/Settings";
 import Stats from "./pages/Stats";
+import SystemCheck from "./pages/SystemCheck";
 import SquidSettings from "./pages/SquidSettings";
 import Users from "./pages/Users";
 
@@ -54,6 +55,7 @@ const pages: PageRoute[] = [
   { path: "/panel-users", element: <PanelUsers />, min: "admin" },
   { path: "/audit", element: <Audit />, min: "admin" },
   { path: "/alerts", element: <Alerts />, min: "admin" },
+  { path: "/system", element: <SystemCheck />, min: "admin" },
   { path: "/settings", element: <Settings /> },
 ];
 

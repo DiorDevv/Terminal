@@ -24,6 +24,7 @@ import (
 	"squidadmin/backend/internal/auth"
 	"squidadmin/backend/internal/config"
 	"squidadmin/backend/internal/db"
+	"squidadmin/backend/internal/doctor"
 	"squidadmin/backend/internal/monitor"
 	"squidadmin/backend/internal/squid"
 	"squidadmin/backend/internal/web"
@@ -150,10 +151,25 @@ func main() {
 		SettingsHandler:     handlers.NewSettingsHandler(squidMgr),
 		AccessHandler:       handlers.NewAccessHandler(accessMgr, squidMgr, squid.NewPolicyEnv(cfg.BlacklistACL)),
 		BlocklistsHandler:   handlers.NewBlocklistsHandler(blocklists, squidMgr),
-		MonitorHandler:      handlers.NewMonitorHandler(statsStore, ingestor, alerts, squidMgr, logDir, cfg.SquidManagerURL, disks),
-		Web:                 web.Handler(),
-		AllowedOrigins:      origins,
-		TrustedProxies:      splitList(cfg.TrustedProxies),
+		SystemHandler: handlers.NewSystemHandler(doctor.Env{
+			Mgr:           squidMgr,
+			AccessLog:     cfg.SquidAccessLog,
+			LogDir:        logDir,
+			PasswdPath:    cfg.PasswdPath,
+			BlacklistPath: cfg.BlacklistPath,
+			BlocklistDir:  cfg.BlocklistDir,
+			DBPath:        cfg.DBPath,
+			HtpasswdBin:   cfg.HtpasswdBin,
+			AuthHelper:    cfg.BasicAuthHelper,
+			ManagerURL:    cfg.SquidManagerURL,
+			DiskPaths:     disks,
+			BindAddr:      cfg.BindAddr,
+			CookieSecure:  cfg.CookieSecure,
+		}),
+		MonitorHandler: handlers.NewMonitorHandler(statsStore, ingestor, alerts, squidMgr, logDir, cfg.SquidManagerURL, disks),
+		Web:            web.Handler(),
+		AllowedOrigins: origins,
+		TrustedProxies: splitList(cfg.TrustedProxies),
 	})
 
 	// gin's Run has no timeouts at all, which lets a client hold a connection

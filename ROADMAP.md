@@ -230,3 +230,120 @@ tarixdan versiya tiklansa yoki fayl qo'lda tahrirlansa, panel Squid haqiqatda is
 4. C: sirlarni shifrlash va 2FA dan boshlash.
 
 **E2E ishga tushirish eslatmasi:** `frontend/e2e/README.md`. `01-auth` admin birinchi ishga tushirish holatida bo'lishini talab qiladi (dev serverda hozir shunday); bir martalik parol `E2E_ADMIN_PW` bilan beriladi (repoda saqlanmaydi).
+
+---
+
+# Professional darajaga chiqarish rejasi (2026-09-21)
+
+**Maqsad:** panel Squid'ni to'liq boshqarsin, **xatosiz** ishlasin va har bir qadami **tushunarli** bo'lsin.
+Bu ikki so'z ishlaydigan ta'rifga aylantirildi, pastdagi hamma bosqich shunga bo'ysunadi.
+
+## "Xatosiz" degani nima
+1. **Panel Squid'ni hech qachon o'ldirmaydi.** Tranzaksiya + avtomatik rollback (bor). Yangi: tashqi (qo'lda) o'zgarishni sezish (drift), buzilgan holatdan o'zini tiklash.
+2. **Panel o'z muhitidagi muammoni o'zi topadi.** A.1 xatosi shu turdan: kod to'g'ri, muhit (systemd `ProtectSystem`) boshqacha. Buni **"Tizim tekshiruvi" (doctor)** sahifasi ushlaydi, foydalanuvchi 422 ko'rmasdan oldin.
+3. **Har bir funksiya 4 qatlam bilan tasdiqlanadi:** unit → API → **haqiqiy Squid'da oracle E2E** → brauzer E2E. Bittasi yetishmasa "bajarildi" deb belgilanmaydi.
+4. **Sinov real muhitda, har PR'da.** CI'da Debian, Ubuntu, Rocky konteynerlarida haqiqiy Squid ko'tarilib, `phaseN.py` va Playwright yuradi. Hozir faqat bitta mashinada sinalgan, eng katta xavf shu.
+5. **Buzilish sinovlari (chaos):** reload paytida Squid o'ldirilsa, disk to'lsa, `squid.conf` qo'lda buzilsa, ikki admin bir vaqtda saqlasa, panel yozish o'rtasida o'chsa, log aylantirilsa. Har biri uchun kutilgan xatti-harakat testda yozilgan.
+
+## "Tushunarli" degani nima
+1. **Har bir o'zgartirishdan oldin ko'rish:** nima o'zgaradi (diff), nimaga ta'sir qiladi ("12 foydalanuvchi", "Squid reload bo'ladi, ~1 s"), keyin tasdiq. Keyin natija: saqlandi / reload qilindi / qaytarildi, va **"Bekor qilish"** tugmasi.
+2. **Xato xabari 3 qismli:** nima bo'ldi, nega, nima qilish kerak. Backend xato kodlari (`ErrCode`) frontend'da o'zbekcha matn va yechimga bog'lanadi. "422" yoki "config validation failed" foydalanuvchiga ko'rinmaydi.
+3. **Oddiy til, atamalar izohi.** ACL, `delay_pools`, `proxy_auth` kabi so'zlar yoniga qisqa izoh va misol; "Nima uchun?" tekshirgichi alohida sahifa.
+4. **Bo'sh holat va birinchi kirish:** o'rnatish ustasi ("Squid topildi / topilmadi, tavsiya etilgan boshlang'ich sozlama").
+5. **Til:** uz / ru / en. **Kirish qulayligi:** klaviatura, kontrast, ekran o'quvchi (Playwright'da axe tekshiruvi).
+
+## Ishni qabul qilish shartlari (Definition of Done), har bir vazifa uchun
+- [ ] Go testi (yaxshi va yomon yo'l) va API testi, OpenAPI yangilangan (drift testi yashil)
+- [ ] Yangi Squid xususiyati bo'lsa: `deploy/e2e/phaseN.py` da **haqiqiy Squid** bilan oracle tekshiruv
+- [ ] Brauzer E2E (Playwright): odam qilgandek bajariladi, **serverdagi natija** ham tekshiriladi
+- [ ] Xato yo'llari: foydalanuvchi ko'radigan xabar yozilgan va testlangan
+- [ ] Rollar (viewer/operator/admin), audit yozuvi, `null` o'rniga `[]`
+- [ ] Mutatsion tekshiruv (kamida xavfli mantiqda: tartib, regex, vaqt, xavfsizlik)
+- [ ] ROADMAP va README yangilangan, ataylab qoldirilgan narsa **sababi bilan** yozilgan
+
+---
+
+## Bosqichlar (tartib bilan)
+
+### P0 — Ishchi muhit  (asosiy qismi bajarildi, 2026-09-21)
+- [x] Go 1.27.1 va Node 22.23.2 (CI bilan bir xil) `~/sdk` ga o'rnatildi (root'siz), PATH `~/.zshrc` da; `govulncheck`, Playwright Chromium ham o'rnatildi
+- [x] Boshlang'ich holat yashil: `go build/vet`, `gofmt` (bo'sh), `go test ./...` (hamma paket `ok`), `tsc -b`, `vitest` (27/27), `npm ci` (0 zaiflik), `govulncheck` (kodga ta'sir qiluvchi 0). `oxlint` faqat ogohlantirish beradi (`set-state-in-effect`, `only-export-components`), xato yo'q
+- [x] Shu mashinada panel (`:8080`) va Squid ishlab turibdi (`squidadmin`, `squid` faol); Chromium panelni ochib ko'rdi
+- [ ] Docker: foydalanuvchi `docker` guruhida emas (socket'ga ruxsat yo'q); CI matritsasini shu yerda mahalliy sinash uchun `sudo usermod -aG docker dior` kerak
+- [ ] `slapd` (LDAP sinovi, P5) o'rnatilmagan; `sudo apt install slapd` kerak, `sudo` parol so'raydi
+- [ ] Sinov Squid'i: hozirgi ishlab turgan `/etc/squid` ga tegmaslik uchun alohida nusxa (o'z config va port) yoki konteyner
+
+### P1 — Ishonchlilik poydevori (xatosizlikning asosi)  (1, 2 bajarildi; 3–7 navbatda)
+1. [x] **A.1**: `deploy/install.sh` dagi `ReadWritePaths` ga `/etc/systemd/system` va `-/etc/rc*.d` qo'shildi, `14-dashboard` da `fixme` → oddiy test. **Tasdiqlandi haqiqiy systemd sandbox'ida** (`systemd-run --user -p ProtectSystem=full`): tuzatishdan oldin bu yo'llar `ro`, keyin yozish mumkin. `systemctl enable` ning o'zi haqiqiy o'rnatilgan xizmatda hali sinalmagan (root bilan `install.sh` qayta yurgizilishi kerak)
+2. [x] **Tizim tekshiruvi (doctor)**: `GET /api/system/check` (admin) + `/system` sahifasi + Dashboard'da xabar. 18 ta tekshiruv: `squid_binary`, `squid_running`, `config_parses`, `config_blocks` (marker juftligi), `sudo_rules` (`sudo -n -l` bilan har bir buyruq **aynan panel ishlatadigan argumentlar** bilan), `autostart_writable` (statfs `ST_RDONLY`: A.1 turidagi muammoni ushlaydi), `panel_user`, `config_writable` (katalog va fayl), `blacklist_file`, `blocklist_dir`, `passwd_file`, `access_log`, `data_dir` (yozish va 0700), `htpasswd_bin`, `auth_helper`, `disk_space` (85% / 95%), `cache_manager`, `panel_https`. Backend faqat texnik ma'lumot va barqaror `id` beradi; sarlavha, sabab va yechim matnlari frontend'da (`lib/doctor.ts`, keyin tarjima qilinadi)
+   - Sinov: 18 ta Go test funksiyasi, 28 tekshiruv bilan (mutatsion tekshiruv: 13 mutantdan 12 o'ldirildi; birinchi turda 2 ta tirik qolgan mutant testlarni to'ldirishga olib keldi, 1 ta ekvivalent ortiqcha kod olib tashlandi), API rollari, 15 ta vitest (Go manbasidagi ID'lar bilan drift testi), Playwright `15-system-check` (6 test, jumladan **haqiqiy nosozlik**: buzilgan marker → aniqlanadi → tuzatilgach yo'qoladi), haqiqiy 3000 qatorli config'da yolg'on signal yo'q
+   - Topilgan va hisobga olingan: `sudo` muhit o'zgaruvchilarini tozalaydi; sudoers qoidasi bitta flag'ga farq qilsa ham buyruqni qoplamaydi (`stop` va `restart` uchun `--no-block`), shuning uchun doctor aynan panel ishlatadigan qatorlarni tekshiradi (`Manager.PrivilegedCommands`)
+   - Yo'lda topilgan **mavjud test xatosi**: `08-panel-users-roles` (operator testi) `signIn` dan keyin `change-password` sahifasini kutmasdan parol maydonlarini to'ldirardi (viewer testida kutish bor edi). Tez mashinada maydon bo'sh qolib, `PUT /auth/password` 400 berardi; har safar yiqilardi. Kutish qo'shildi
+3. [ ] **Drift aniqlash**: `squid.conf` panel tashqarisida o'zgarsa (mtime/xesh) ogohlantirish, diff va tanlov ("qabul qilish" / "panel holatiga qaytarish").
+4. [ ] **Buzilish sinovlari** (reload paytida Squid o'ldirilsa, disk to'lsa, config qo'lda buzilsa, ikki admin bir vaqtda saqlasa, yozish o'rtasida panel o'chsa, log aylantirilsa) → testlar; topilgan xatolar shu bosqichda tuzatiladi.
+5. [ ] **Zaxira/tiklash paneldan**: baza + config tarixi + blocklist'lar bitta arxiv sifatida yuklash/tiklash (tiklashdan oldin tekshiruv).
+6. [ ] **Xavfsizlik qarzlari**: sirlarni shifrlash (master kalit), TOTP 2FA (admin uchun majburiy qilish imkoni) + tiklash kodlari, sirni o'chirish imkoni, ogohlantirish hisoblagichlarini bazaga yozish, config tarixini siqish/tozalash.
+7. [ ] **Git muallifi**, Dependabot PR'lari (yashil bo'lganlarini birlashtirish).
+
+### P2 — Tushunarlik qatlami (UX)
+1. **Xato kodlari tizimi**: backend `{code, message, hint}`, frontend lug'ati (uz/ru/en); barcha 4xx/5xx yo'llari qamrab olinadi. Playwright'da "xom xato matni ekranda ko'rinmasligi" tekshiruvi.
+2. **O'zgartirishdan oldin ko'rish** hamma joyda bir xil komponent (diff + ta'sir + reload haqida) va **"Bekor qilish"** (tarixdan bir bosishda qaytarish).
+3. **Dashboard**: yuqorida "Hammasi joyida / N ta e'tibor talab qiladi" (doctor + ogohlantirishlar + restart kerakmi + drift).
+4. **Birinchi kirish ustasi** va bo'sh holatlar; atamalar izohi (ACL, delay pool va boshq.), misollar.
+5. **Qidiruv** (Ctrl+K): sahifalar, foydalanuvchilar, domenlar, qoidalar bo'yicha.
+6. **i18n** (uz/ru/en), **a11y** (axe E2E'da), mobil ko'rinish tekshiruvi. Qoidalarni sudrab tartiblash.
+
+### P3 — Kuzatuv va kesh (Squid'ni "ko'rish")
+- `cache.log` ko'rish (jonli, filtr: ERROR/WARNING), faol ulanishlar (`mgr:active_requests`, `client_list`) va ulanishni uzish
+- `mgr:` hisobotlari: `storedir`, `mem`, `ipcache`, `fqdncache`, `counters`; kesh statistikasi
+- Keshni tozalash (PURGE, alohida URL), `refresh_pattern` tahrirchisi (tartib bilan, tekshirgich bilan)
+- Sinov: `phase9.py`
+
+### P4 — Direktivalar sxemasi va qamrov (to'liq boshqarish kaliti)
+- `squid.conf` **to'liq parser** (AST: direktiva, izoh, `include`, shartli bloklar), aylanib yozganda **bayt-baytiga** bir xil (round-trip testi haqiqiy 3000 qatorli config'da)
+- Sxema (Squid hujjatidan): direktiva turi, qiymat formati, standart, qayta yuklash/restart talabi, xavf darajasi
+- "Panel boshqaradi / boshqarmaydi / noma'lum" ko'rinishi va **qamrov ko'rsatkichi** (`squid.conf` ning X% i formalar bilan boshqariladi)
+- Sxema asosidagi umumiy forma: yangi direktivani alohida sahifasiz qo'shish; xom editor oxirgi chora bo'lib qoladi
+- Ustuvor ro'yxat: `tcp_outgoing_address`, ko'p `http_port`, `request/reply_header_access`, `deny_info`/`error_directory`, `logformat`/`access_log`, `cache_peer` to'liq, `external_acl_type`, `url_rewrite_program`
+
+### P5 — Autentifikatsiya va yangi ACL turlari
+- LDAP / Active Directory (`slapd` bilan sinov), Kerberos/negotiate (o'rganish + baholash), `external_acl_type`
+- ACL: `maxconn`, `max_user_ip`, `mime_type` (`http_reply_access` bilan), `ssl::server_name`, `arp/eui`
+- Foydalanuvchi guruhlarini kirish qoidalarida ishlatish
+- Sinov: `phase10.py`
+
+### P6 — HTTPS va shaffof proksi (eng xavfli, P1 dagi sirlar shifrlash/2FA'dan keyin)
+- `ssl_bump`: CA yaratish, sertifikat tarqatish sahifasi, istisno ro'yxati (bank/tibbiyot), huquqiy ogohlantirish
+- Shaffof proksi (iptables/nftables): **ko'rish rejimi → qo'llash → uzilib qolsa avtomatik qaytarish** (server tarmoqdan uzilib qolmasin)
+- Sinov: haqiqiy Squid + `curl --proxy-cacert`, `phase11.py`
+
+### P7 — Muhit kengayishi
+- **CI matritsasi**: Debian / Ubuntu / Rocky konteynerlarida haqiqiy Squid bilan oracle va Playwright (P1.4 ning to'liq ko'rinishi)
+- Docker (`SQUID_MANAGER=direct`, panel + Squid bir konteynerda), Squid o'rnatish ustasi
+- Ko'p serverli boshqaruv (agent arxitekturasi): faqat P1–P4 barqaror bo'lgach
+
+### P8 — Reliz sifati
+- SemVer, `CHANGELOG.md`, versiya `/system/version` da; **yangilash testi** (eski bazadan yangisiga migratsiya, orqaga qaytish)
+- `.deb` / `.rpm` paket, imzolangan binar, SBOM, `govulncheck`/`npm audit` majburiy
+- Ishlash chegaralari: katta `access.log` (GB) bilan statistika tezligi, reload paytida uzilish, xotira/CPU byudjeti (CI'da regressiya tekshiruvi)
+- Real serverda 1–2 hafta 5–10 foydalanuvchi bilan sinov (eski B bo'limi), Telegram/SMTP haqiqiy hisob bilan
+
+## Tartib va bog'liqliklar
+```
+P0 → P1 ─┬→ P2 ──────────────┐
+         ├→ P3 → P4 → P5 ────┼→ P8
+         └→ (sirlar/2FA) → P6 ┤
+                    P7 (CI matritsasi P1 bilan boshlanadi) ┘
+```
+P2 (UX) va P3/P4 (imkoniyat) parallel yuradi, lekin **har bir yangi sahifa P2 standartiga** (xato kodlari, ko'rish, bekor qilish) mos yoziladi, keyin qayta ishlanmasin.
+
+## Qaror talab qiladigan narsalar (egasi)
+1. A.1: `ReadWritePaths` kengaytirish (tavsiya) yoki kalitni olib tashlash
+2. Panel kimlar uchun: faqat o'zingizga yoki boshqalarga topshirish? (ikkinchisida P7 va i18n oldinga chiqadi)
+3. Sinov muhiti: VM yoki Docker (root kerak; hozir `sudo` parol so'raydi)
+4. Squid versiyasi/distributivlar: qaysilarini rasman qo'llab-quvvatlaymiz (taklif: Debian 12/13, Ubuntu 22.04/24.04, Rocky 9)
+
+## Xavflar
+- Sinov muhiti yo'q (Go/Node/root): P0 hal bo'lmaguncha kod yozib ham tekshirib bo'lmaydi, shuning uchun birinchi
+- P4 parser: round-trip bayt-baytiga bo'lmasa foydalanuvchi config'ini buzadi; shu sababli testlar avval yoziladi
+- P6 iptables: noto'g'ri qoida serverni tarmoqdan uzadi; avtomatik qaytarishsiz chiqarilmaydi

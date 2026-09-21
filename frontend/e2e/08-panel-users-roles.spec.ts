@@ -53,12 +53,12 @@ test("the viewer must choose a password, then sees a reduced, read-only panel", 
   for (const shown of ["Dashboard", "Bloklangan domenlar", "Kirish qoidalari", "Proxy foydalanuvchilari", "Sozlamalar"]) {
     await expect(nav.getByRole("link", { name: shown, exact: true })).toBeVisible();
   }
-  for (const hidden of ["Statistika", "Loglar", "Cheklovlar", "Squid sozlamalari", "Konfiguratsiya", "Config tarixi", "Panel foydalanuvchilari", "Audit log", "Ogohlantirishlar"]) {
+  for (const hidden of ["Statistika", "Loglar", "Cheklovlar", "Squid sozlamalari", "Konfiguratsiya", "Config tarixi", "Panel foydalanuvchilari", "Audit log", "Ogohlantirishlar", "Tizim tekshiruvi"]) {
     await expect(nav.getByRole("link", { name: hidden, exact: true })).toHaveCount(0);
   }
 
   // pages above the role bounce back to the dashboard
-  for (const forbidden of ["/config", "/audit", "/panel-users", "/stats", "/limits", "/alerts"]) {
+  for (const forbidden of ["/config", "/audit", "/panel-users", "/stats", "/limits", "/alerts", "/system"]) {
     await page.goto(forbidden);
     await expect(page).toHaveURL(/\/$/);
   }
@@ -74,6 +74,7 @@ test("the viewer must choose a password, then sees a reduced, read-only panel", 
   expect(blocked.status).toBe(403);
   const cfg = await api(page, "GET", "/squid/config");
   expect(cfg.status).toBe(403);
+  expect((await api(page, "GET", "/system/check")).status).toBe(403);
   await context.close();
 });
 
@@ -81,6 +82,9 @@ test("the operator can manage traffic but not the server or accounts", async ({ 
   const context = await browser.newContext({ storageState: undefined });
   const page = await context.newPage();
   await signIn(page, OPERATOR, TEMP_PW);
+  // Wait for the change-password page first: typing while the sign-in page is still on screen
+  // puts the values into the wrong form and the page then swaps them away.
+  await expect(page).toHaveURL(/change-password/);
   const pw = page.locator('input[type="password"]');
   await pw.nth(0).fill(TEMP_PW);
   await pw.nth(1).fill(OWN_PW);
@@ -92,10 +96,10 @@ test("the operator can manage traffic but not the server or accounts", async ({ 
   for (const shown of ["Statistika", "Loglar", "Cheklovlar", "Squid sozlamalari", "Proxy foydalanuvchilari"]) {
     await expect(nav.getByRole("link", { name: shown, exact: true })).toBeVisible();
   }
-  for (const hidden of ["Konfiguratsiya", "Config tarixi", "Panel foydalanuvchilari", "Audit log", "Ogohlantirishlar"]) {
+  for (const hidden of ["Konfiguratsiya", "Config tarixi", "Panel foydalanuvchilari", "Audit log", "Ogohlantirishlar", "Tizim tekshiruvi"]) {
     await expect(nav.getByRole("link", { name: hidden, exact: true })).toHaveCount(0);
   }
-  for (const forbidden of ["/config", "/audit", "/panel-users", "/alerts", "/history"]) {
+  for (const forbidden of ["/config", "/audit", "/panel-users", "/alerts", "/history", "/system"]) {
     await page.goto(forbidden);
     await expect(page).toHaveURL(/\/$/);
   }
@@ -112,6 +116,7 @@ test("the operator can manage traffic but not the server or accounts", async ({ 
   // ...but the raw configuration and the audit log are admin-only in the API too
   expect((await api(page, "GET", "/squid/config")).status).toBe(403);
   expect((await api(page, "GET", "/audit")).status).toBe(403);
+  expect((await api(page, "GET", "/system/check")).status).toBe(403); // names host paths and privileges
   expect((await api(page, "POST", "/squid/service/stop")).status).toBe(403);
   await context.close();
 });

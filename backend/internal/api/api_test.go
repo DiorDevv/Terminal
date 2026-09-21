@@ -17,6 +17,7 @@ import (
 	"squidadmin/backend/internal/audit"
 	"squidadmin/backend/internal/auth"
 	"squidadmin/backend/internal/db"
+	"squidadmin/backend/internal/doctor"
 	"squidadmin/backend/internal/monitor"
 	"squidadmin/backend/internal/squid"
 	"squidadmin/backend/internal/ws"
@@ -90,6 +91,7 @@ func newEnv(t *testing.T) *env {
 		SettingsHandler:   handlers.NewSettingsHandler(mgr),
 		AccessHandler:     handlers.NewAccessHandler(access, mgr, squid.PolicyEnv{BlacklistACL: "blocked_sites"}),
 		BlocklistsHandler: handlers.NewBlocklistsHandler(blocklists, mgr),
+		SystemHandler:     handlers.NewSystemHandler(doctor.Env{Mgr: mgr, DBPath: filepath.Join(dir, "api.db"), AccessLog: filepath.Join(logDir, "access.log"), BindAddr: "127.0.0.1", HtpasswdBin: "true"}),
 		AllowedOrigins:    []string{frontend},
 		TrustedProxies:    []string{"127.0.0.1"},
 	})

@@ -18,6 +18,7 @@ boshqarmaydi (bir nechta serverni boshqarish hozircha yo'q).
 | **Cheklovlar** | Tezlik (`delay_pools`) va bitta fayl hajmi (`reply_body_max_size`) |
 | **Statistika** | `access.log`dan trafik, keshdan olinganlar, bloklashlar, top saytlar/qurilmalar/foydalanuvchilar, jonli Squid ma'lumotlari, disk, log aylantirish |
 | **Ogohlantirishlar** | Squid to'xtasa, disk to'lsa, bloklashlar yoki xatolar ko'paysa: Telegram, webhook, e-pochta |
+| **Tizim tekshiruvi** | Panel o'rnatilgan muhitni o'zi tekshiradi (18 ta tekshiruv): Squid va config, sudo ruxsatlari, fayllarga yozish, log o'qilishi, disk, HTTPS. Har bir muammo uchun sababi va nima qilish kerakligi yoziladi; Dashboard'da xabar chiqadi (administrator uchun) |
 | **Boshqaruv** | Rollar (kuzatuvchi / operator / admin), audit log, sessiyalar, majburiy parol almashtirish, blokirovka |
 
 ## Talablar
@@ -142,6 +143,8 @@ sudo ./deploy/install.sh --uninstall      # xizmatni, sudoers'ni, foydalanuvchin
 ```
 
 ## Muammolarni hal qilish
+
+Avval **Tizim tekshiruvi** sahifasini oching (administrator): ko'pchilik muammolarni u o'zi topadi va yechimini yozadi.
 
 | Belgi | Nima qilish kerak |
 |---|---|

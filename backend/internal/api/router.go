@@ -31,6 +31,7 @@ type Deps struct {
 	BlocklistsHandler   *handlers.BlocklistsHandler
 	MonitorHandler      *handlers.MonitorHandler
 	UserPolicyHandler   *handlers.UserPolicyHandler
+	SystemHandler       *handlers.SystemHandler
 
 	// Web serves the built frontend for every path the API does not own. Nil
 	// (tests, or a separate frontend server) leaves those paths as plain 404s.
@@ -181,6 +182,8 @@ func NewRouter(d Deps) *gin.Engine {
 		admin.DELETE("/panel/users/:id", d.PanelUsersHandler.Delete)
 
 		admin.GET("/audit", d.AuditHandler.List)
+
+		admin.GET("/system/check", d.SystemHandler.Check)
 
 		admin.POST("/monitor/logs/rotate", d.MonitorHandler.Rotate)
 		admin.GET("/monitor/alerts", d.MonitorHandler.Alerts)
