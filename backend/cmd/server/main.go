@@ -106,7 +106,14 @@ func main() {
 	if len(disks) == 0 {
 		disks = []string{logDir, filepath.Dir(cfg.DBPath)}
 	}
+	// Statistics kept by earlier versions move into the current tables once.
+	if n, err := monitor.MigrateLegacyStats(conn); err != nil {
+		log.Printf("warning: %v", err)
+	} else if n > 0 {
+		log.Printf("statistics: moved %d rows kept by an earlier version into the current tables", n)
+	}
 	ingestor := monitor.NewIngestor(conn, cfg.SquidAccessLog)
+	ingestor.SetDetailRetention(time.Duration(cfg.DetailRetentionDays) * 24 * time.Hour)
 	statsStore := monitor.NewStore(conn)
 	alerts := monitor.NewAlerts(conn, &liveProbe{mgr: squidMgr, ingest: ingestor, disks: disks}, cfg.AlertAllowLoopback)
 
@@ -194,6 +201,10 @@ func main() {
 	// The restored squid.conf already holds the restored rules; account
 	// blocks also depend on today's usage, so they are brought up to date.
 	backups.AfterRestore = func() error {
+		// A backup made by an earlier version restores its statistics in the old layout.
+		if _, err := monitor.MigrateLegacyStats(conn); err != nil {
+			log.Printf("warning: statistics after restore: %v", err)
+		}
 		if _, err := userPolicy.Sync(); err != nil {
 			log.Printf("warning: user policy after restore: %v", err)
 		}

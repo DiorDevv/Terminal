@@ -60,6 +60,9 @@ type Config struct {
 	SquidManagerURL string
 	// StatsRetentionDays is how long hourly statistics are kept.
 	StatsRetentionDays int
+	// DetailRetentionDays is how long "who visited which site, per day" is
+	// kept: the largest statistics table, hence its own, shorter limit.
+	DetailRetentionDays int
 	// AlertCheckSeconds is how often alert conditions are evaluated.
 	AlertCheckSeconds int
 	// MonitorDiskPaths are the filesystems whose free space is watched
@@ -155,6 +158,7 @@ func Load() Config {
 		SquidLogDir:            os.Getenv("SQUID_LOG_DIR"),
 		SquidManagerURL:        envOr("SQUID_MANAGER_URL", "http://127.0.0.1:3128/squid-internal-mgr/info"),
 		StatsRetentionDays:     envInt("STATS_RETENTION_DAYS", 90),
+		DetailRetentionDays:    envInt("DETAIL_RETENTION_DAYS", 31),
 		AlertCheckSeconds:      envInt("ALERT_CHECK_SECONDS", 60),
 		MonitorDiskPaths:       os.Getenv("MONITOR_DISK_PATHS"),
 		AlertAllowLoopback:     envBool("ALERT_ALLOW_LOOPBACK", false),

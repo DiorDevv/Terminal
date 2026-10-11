@@ -75,7 +75,7 @@ func (r *rig) poll(t *testing.T) int {
 func (r *rig) totalRequests(t *testing.T) int64 {
 	t.Helper()
 	var n int64
-	if err := r.conn.QueryRow(`SELECT COALESCE(SUM(requests),0) FROM stats_hourly`).Scan(&n); err != nil {
+	if err := r.conn.QueryRow(`SELECT COALESCE(SUM(requests),0) FROM traffic_hour`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -128,7 +128,7 @@ func TestParseLine(t *testing.T) {
 	}
 }
 
-func TestIngestAggregatesPerHourClientUserAndDomain(t *testing.T) {
+func TestIngestFillsEveryRollup(t *testing.T) {
 	r := newRig(t)
 	h1, h2 := base, base+3600
 	appendTo(t, r.path,
@@ -145,27 +145,49 @@ func TestIngestAggregatesPerHourClientUserAndDomain(t *testing.T) {
 		t.Fatalf("counted %d request lines, want 6 (the 407 challenge and the garbage line are not requests)", n)
 	}
 
-	type row struct{ req, bytes, hits, denied, errs int64 }
-	get := func(hour int64, client, user, domain string) row {
+	// Each table holds the same requests from its own angle.
+	type row struct{ req, bytes, hits, denied int64 }
+	get := func(q string, args ...any) row {
+		t.Helper()
 		var x row
-		err := r.conn.QueryRow(`SELECT requests, bytes, hits, denied, errors FROM stats_hourly WHERE hour=? AND client=? AND user=? AND domain=?`,
-			hour/3600*3600, client, user, domain).Scan(&x.req, &x.bytes, &x.hits, &x.denied, &x.errs)
-		if err != nil {
-			t.Fatalf("row %d/%s/%s/%s: %v", hour, client, user, domain, err)
+		if err := r.conn.QueryRow(q, args...).Scan(&x.req, &x.bytes, &x.hits, &x.denied); err != nil {
+			t.Fatalf("%s %v: %v", q, args, err)
 		}
 		return x
 	}
-	if got := get(h1, "10.0.0.1", "alice", "a.example"); got != (row{2, 1500, 1, 0, 0}) {
-		t.Errorf("alice@a.example: %+v", got)
+	hour := h1 / 3600 * 3600
+	var errs, hitBytes int64
+	r.conn.QueryRow(`SELECT errors, hit_bytes FROM traffic_hour WHERE hour = ?`, hour).Scan(&errs, &hitBytes)
+	if got := get(`SELECT requests, bytes, hits, denied FROM traffic_hour WHERE hour = ?`, hour); got != (row{5, 10400, 1, 1}) || errs != 1 || hitBytes != 500 {
+		t.Errorf("traffic_hour h1: %+v errors=%d hit_bytes=%d", got, errs, hitBytes)
 	}
-	if got := get(h1, "10.0.0.2", "", "bad.example"); got != (row{1, 3400, 0, 1, 0}) {
-		t.Errorf("denied row: %+v", got)
+	if got := get(`SELECT requests, bytes, hits, denied FROM user_hour WHERE hour = ? AND user = 'alice'`, hour); got != (row{2, 1500, 1, 0}) {
+		t.Errorf("user_hour alice: %+v", got)
 	}
-	if got := get(h1, "10.0.0.2", "", "down.example"); got != (row{1, 3500, 0, 0, 1}) {
-		t.Errorf("failed row: %+v", got)
+	var anon int
+	r.conn.QueryRow(`SELECT COUNT(*) FROM user_hour WHERE user = ''`).Scan(&anon)
+	if anon != 0 {
+		t.Error("requests without a login are not a user")
 	}
-	if got := get(h2, "10.0.0.1", "alice", "a.example"); got.req != 1 {
-		t.Errorf("the next hour is a separate row: %+v", got)
+	if got := get(`SELECT requests, bytes, hits, denied FROM client_hour WHERE hour = ? AND client = '10.0.0.2'`, hour); got != (row{3, 8900, 0, 1}) {
+		t.Errorf("client_hour 10.0.0.2: %+v", got)
+	}
+	if got := get(`SELECT requests, bytes, hits, denied FROM domain_hour WHERE hour = ? AND domain = 'a.example'`, hour); got != (row{2, 1500, 1, 0}) {
+		t.Errorf("domain_hour a.example: %+v", got)
+	}
+	day := localDay(h1)
+	if got := get(`SELECT requests, bytes, hits, denied FROM domain_day WHERE day = ? AND domain = 'a.example'`, day); got != (row{3, 1600, 1, 0}) {
+		t.Errorf("domain_day a.example (both hours): %+v", got)
+	}
+	// Who visited what: the user when signed in, otherwise the address.
+	var req, bytes, nDenied int64
+	r.conn.QueryRow(`SELECT requests, bytes, denied FROM who_domain_day WHERE day = ? AND who = 'alice' AND domain = 'a.example'`, day).Scan(&req, &bytes, &nDenied)
+	if req != 3 || bytes != 1600 {
+		t.Errorf("who_domain_day alice: %d %d", req, bytes)
+	}
+	r.conn.QueryRow(`SELECT requests, bytes, denied FROM who_domain_day WHERE day = ? AND who = '10.0.0.2' AND domain = 'bad.example'`, day).Scan(&req, &bytes, &nDenied)
+	if req != 1 || nDenied != 1 {
+		t.Errorf("who_domain_day 10.0.0.2 bad.example: %d %d", req, nDenied)
 	}
 
 	denied, err := r.st.Denied(10)
@@ -310,7 +332,7 @@ func TestFirstSightOfABigLogImportsOnlyTheTailOnLineBoundaries(t *testing.T) {
 		t.Fatalf("expected the last ~10 lines, got %d", n)
 	}
 	var bad int
-	r.conn.QueryRow(`SELECT COUNT(*) FROM stats_hourly WHERE domain NOT IN ('a.example')`).Scan(&bad)
+	r.conn.QueryRow(`SELECT COUNT(*) FROM domain_hour WHERE domain NOT IN ('a.example')`).Scan(&bad)
 	if bad != 0 {
 		t.Fatalf("a half line was parsed as data: %d stray rows", bad)
 	}
@@ -470,9 +492,9 @@ func TestTopLists(t *testing.T) {
 		}
 	}
 	var n int
-	r.conn.QueryRow(`SELECT COUNT(*) FROM stats_hourly`).Scan(&n)
+	r.conn.QueryRow(`SELECT COUNT(*) FROM traffic_hour`).Scan(&n)
 	if n == 0 {
-		t.Fatal("the statistics table must still exist")
+		t.Fatal("the statistics tables must still exist")
 	}
 }
 

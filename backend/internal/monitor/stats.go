@@ -78,16 +78,24 @@ func (s *Store) Summary(rangeName string) (Summary, error) {
 
 	out := Summary{Range: ri.Name, From: from, To: now, Timeline: []Bucket{}}
 	err = s.db.QueryRow(`SELECT COALESCE(SUM(requests),0), COALESCE(SUM(bytes),0), COALESCE(SUM(hits),0),
-			COALESCE(SUM(hit_bytes),0), COALESCE(SUM(denied),0), COALESCE(SUM(errors),0),
-			COUNT(DISTINCT client), COUNT(DISTINCT CASE WHEN user != '' THEN user END), COUNT(DISTINCT domain)
-		FROM stats_hourly WHERE hour >= ?`, from).
-		Scan(&out.Requests, &out.Bytes, &out.Hits, &out.HitBytes, &out.Denied, &out.Errors, &out.Clients, &out.Users, &out.Domains)
+			COALESCE(SUM(hit_bytes),0), COALESCE(SUM(denied),0), COALESCE(SUM(errors),0)
+		FROM traffic_hour WHERE hour >= ?`, from).
+		Scan(&out.Requests, &out.Bytes, &out.Hits, &out.HitBytes, &out.Denied, &out.Errors)
+	if err != nil {
+		return Summary{}, err
+	}
+	domainTable, domainCol, domainFrom := domainSource(ri, from)
+	err = s.db.QueryRow(fmt.Sprintf(`SELECT
+			(SELECT COUNT(DISTINCT client) FROM client_hour WHERE hour >= ?),
+			(SELECT COUNT(DISTINCT user) FROM user_hour WHERE hour >= ?),
+			(SELECT COUNT(DISTINCT domain) FROM %s WHERE %s >= ?)`, domainTable, domainCol), from, from, domainFrom).
+		Scan(&out.Clients, &out.Users, &out.Domains)
 	if err != nil {
 		return Summary{}, err
 	}
 
-	rows, err := s.db.Query(`SELECT hour, SUM(requests), SUM(bytes), SUM(hits), SUM(denied), SUM(errors)
-		FROM stats_hourly WHERE hour >= ? GROUP BY hour`, from)
+	rows, err := s.db.Query(`SELECT hour, requests, bytes, hits, denied, errors
+		FROM traffic_hour WHERE hour >= ?`, from)
 	if err != nil {
 		return Summary{}, err
 	}
@@ -142,14 +150,16 @@ func (s *Store) Top(rangeName, by, sortBy string, limit int) ([]TopRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	var col, where string
+	from := bucketStart(s.now().Unix()-int64(ri.Span/time.Second), ri.Bucket)
+	var col, table, timeCol, where string
 	switch by {
 	case "domain":
 		col = "domain"
+		table, timeCol, from = domainSource(ri, from)
 	case "client":
-		col = "client"
+		col, table, timeCol = "client", "client_hour", "hour"
 	case "user":
-		col, where = "user", " AND user != ''"
+		col, table, timeCol, where = "user", "user_hour", "hour", " AND user != ''"
 	default:
 		return nil, fmt.Errorf("by must be domain, client or user")
 	}
@@ -168,11 +178,10 @@ func (s *Store) Top(rangeName, by, sortBy string, limit int) ([]TopRow, error) {
 		limit = 10
 	}
 
-	from := bucketStart(s.now().Unix()-int64(ri.Span/time.Second), ri.Bucket)
-	// col/order/where are chosen from the fixed lists above, never from input.
+	// col/table/order/where are chosen from the fixed lists above, never from input.
 	rows, err := s.db.Query(fmt.Sprintf(`SELECT %s, SUM(requests), SUM(bytes), SUM(hits), SUM(denied)
-		FROM stats_hourly WHERE hour >= ?%s GROUP BY %s ORDER BY %s DESC, %s LIMIT ?`,
-		col, where, col, order, col), from, limit)
+		FROM %s WHERE %s >= ?%s GROUP BY %s ORDER BY %s DESC, %s LIMIT ?`,
+		col, table, timeCol, where, col, order, col), from, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -219,12 +228,22 @@ func (s *Store) Denied(limit int) ([]DeniedRow, error) {
 	return out, rows.Err()
 }
 
+// domainSource picks the domain table for a range: the hourly one while it
+// still holds the whole range (24h, 7d), the daily one beyond (30d), whose
+// first day is the one containing from.
+func domainSource(ri RangeInfo, from int64) (table, timeCol string, start int64) {
+	if ri.Span <= 7*24*time.Hour {
+		return "domain_hour", "hour", from
+	}
+	return "domain_day", "day", localDay(from)
+}
+
 // UserBytesSince returns the bytes each signed-in user has transferred since
 // the given unix time, for daily quotas. Statistics are kept per hour, so the
 // hour containing `since` is included whole: for a local midnight on a whole-hour
 // time zone that is exact, otherwise the count may start up to 30 minutes early.
 func (s *Store) UserBytesSince(since int64) (map[string]int64, error) {
-	rows, err := s.db.Query(`SELECT user, SUM(bytes) FROM stats_hourly WHERE hour >= ? AND user != '' GROUP BY user`,
+	rows, err := s.db.Query(`SELECT user, SUM(bytes) FROM user_hour WHERE hour >= ? GROUP BY user`,
 		since/3600*3600)
 	if err != nil {
 		return nil, err
@@ -240,4 +259,49 @@ func (s *Store) UserBytesSince(since int64) (map[string]int64, error) {
 		out[u] = n
 	}
 	return out, rows.Err()
+}
+
+// MigrateLegacyStats moves statistics that earlier versions kept in
+// stats_hourly into the rollup tables, once: when stats_hourly has rows and
+// the rollups are still empty (an upgrade, or a restored old backup). The old
+// rows are deleted afterwards. It returns how many old rows were moved.
+func MigrateLegacyStats(db *sql.DB) (int64, error) {
+	var legacy, current int64
+	if err := db.QueryRow(`SELECT COUNT(*) FROM stats_hourly`).Scan(&legacy); err != nil || legacy == 0 {
+		return 0, err
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM traffic_hour`).Scan(&current); err != nil || current > 0 {
+		return 0, err
+	}
+	// Local days in SQL: shift by today's offset from UTC (no daylight saving
+	// in Uzbekistan; elsewhere a day around the change may shift an hour).
+	_, off := time.Now().Zone()
+	day := fmt.Sprintf("((hour + %d) / 86400) * 86400 - %d", off, off)
+
+	tx, err := db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	for _, q := range []string{
+		`INSERT INTO traffic_hour (hour, requests, bytes, hits, hit_bytes, denied, errors)
+			SELECT hour, SUM(requests), SUM(bytes), SUM(hits), SUM(hit_bytes), SUM(denied), SUM(errors) FROM stats_hourly GROUP BY hour`,
+		`INSERT INTO user_hour (hour, user, requests, bytes, hits, denied)
+			SELECT hour, user, SUM(requests), SUM(bytes), SUM(hits), SUM(denied) FROM stats_hourly WHERE user != '' GROUP BY hour, user`,
+		`INSERT INTO client_hour (hour, client, requests, bytes, hits, denied)
+			SELECT hour, client, SUM(requests), SUM(bytes), SUM(hits), SUM(denied) FROM stats_hourly GROUP BY hour, client`,
+		`INSERT INTO domain_hour (hour, domain, requests, bytes, hits, denied)
+			SELECT hour, domain, SUM(requests), SUM(bytes), SUM(hits), SUM(denied) FROM stats_hourly GROUP BY hour, domain`,
+		`INSERT INTO domain_day (day, domain, requests, bytes, hits, denied)
+			SELECT ` + day + `, domain, SUM(requests), SUM(bytes), SUM(hits), SUM(denied) FROM stats_hourly GROUP BY 1, domain`,
+		`INSERT INTO who_domain_day (day, who, domain, requests, bytes, denied)
+			SELECT ` + day + `, CASE WHEN user = '' THEN client ELSE user END, domain, SUM(requests), SUM(bytes), SUM(denied)
+			FROM stats_hourly GROUP BY 1, 2, domain`,
+		`DELETE FROM stats_hourly`,
+	} {
+		if _, err := tx.Exec(q); err != nil {
+			return 0, fmt.Errorf("move old statistics: %w", err)
+		}
+	}
+	return legacy, tx.Commit()
 }

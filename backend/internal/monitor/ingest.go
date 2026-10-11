@@ -23,16 +23,97 @@ const (
 	maxDeniedRows = 5000
 	// deniedKeep is how long blocked requests are listed.
 	deniedKeep = 7 * 24 * time.Hour
+	// chunkLines bounds how many lines are aggregated before they are written:
+	// catching up on a day of a big company's log must not hold it all in
+	// memory or in one transaction.
+	chunkLines = 100_000
+	// domainHourKeep is how long the per-hour domain table is kept (it serves
+	// the 24h and 7d top lists; 30d uses the daily one).
+	domainHourKeep = 8 * 24 * time.Hour
 )
-
-type aggKey struct {
-	hour                 int64
-	client, user, domain string
-}
 
 type agg struct {
 	requests, bytes, hits, hitBytes, denied, errors int64
 }
+
+func (a *agg) add(e Entry) {
+	a.requests++
+	a.bytes += e.Bytes
+	if e.Hit() {
+		a.hits++
+		a.hitBytes += e.Bytes
+	}
+	if e.Denied() {
+		a.denied++
+	}
+	if e.Failed() {
+		a.errors++
+	}
+}
+
+// keyed is a rollup row key: a time (hour or day) and up to two names.
+type keyed struct {
+	t    int64
+	a, b string
+}
+
+// rollup collects one chunk of the log, already in the shape of the tables.
+type rollup struct {
+	traffic  map[int64]*agg
+	users    map[keyed]*agg
+	clients  map[keyed]*agg
+	domainsH map[keyed]*agg
+	domainsD map[keyed]*agg
+	who      map[keyed]*agg
+	// denied keeps only the newest blocked requests: the list shows a few
+	// thousand, and a big company can block hundreds of thousands a day.
+	denied []Entry
+}
+
+func newRollup() *rollup {
+	return &rollup{traffic: map[int64]*agg{}, users: map[keyed]*agg{}, clients: map[keyed]*agg{},
+		domainsH: map[keyed]*agg{}, domainsD: map[keyed]*agg{}, who: map[keyed]*agg{}}
+}
+
+func bump[K comparable](m map[K]*agg, k K, e Entry) {
+	a := m[k]
+	if a == nil {
+		a = &agg{}
+		m[k] = a
+	}
+	a.add(e)
+}
+
+// localDay returns the start of the local calendar day containing t.
+func localDay(t int64) int64 {
+	y, m, d := time.Unix(t, 0).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.Local).Unix()
+}
+
+func (r *rollup) add(e Entry) {
+	hour := e.Time / 3600 * 3600
+	day := localDay(e.Time)
+	bump(r.traffic, hour, e)
+	if e.User != "" {
+		bump(r.users, keyed{t: hour, a: e.User}, e)
+	}
+	bump(r.clients, keyed{t: hour, a: e.Client}, e)
+	bump(r.domainsH, keyed{t: hour, a: e.Domain}, e)
+	bump(r.domainsD, keyed{t: day, a: e.Domain}, e)
+	who := e.User
+	if who == "" {
+		who = e.Client
+	}
+	bump(r.who, keyed{t: day, a: who, b: e.Domain}, e)
+	if e.Denied() {
+		r.denied = append(r.denied, e)
+		if len(r.denied) > 2*maxDeniedRows {
+			r.denied = append(r.denied[:0], r.denied[len(r.denied)-maxDeniedRows:]...)
+		}
+	}
+}
+
+func (r *rollup) empty() bool { return len(r.traffic) == 0 }
 
 type minuteCount struct{ requests, denied, errors int }
 
@@ -68,10 +149,14 @@ type Ingestor struct {
 	lastErr string
 	// backfill is how much of a pre-existing log is imported on first sight.
 	backfill int64
+	// detail is how long the who-visited-what table is kept (0: default).
+	detail time.Duration
+	// chunk is how many lines are written per transaction (tests lower it).
+	chunk int
 }
 
 func NewIngestor(db *sql.DB, path string) *Ingestor {
-	return &Ingestor{db: db, path: path, now: time.Now, minutes: map[int64]*minuteCount{}, backfill: backfillBytes}
+	return &Ingestor{db: db, path: path, now: time.Now, minutes: map[int64]*minuteCount{}, backfill: backfillBytes, chunk: chunkLines}
 }
 
 // fingerprint identifies a log file by its first line, which never changes
@@ -178,13 +263,50 @@ func (i *Ingestor) readAvailable() (counted int, rotated bool, err error) {
 		return 0, false, err
 	}
 
-	batch := map[aggKey]*agg{}
-	var denied []Entry
 	minutes := map[int64]*minuteCount{}
 	off := i.off
 	var newest int64
 
 	r := bufio.NewReaderSize(i.f, 256<<10)
+	chunk, inChunk := newRollup(), 0
+	// flush writes the chunk read so far together with the position after it,
+	// so memory stays bounded however far behind the reader is.
+	flush := func() error {
+		if off == i.off && chunk.empty() {
+			return nil
+		}
+		// A file that was empty when opened has no fingerprint yet; take it now
+		// that it has a first line, or a restart would mistake it for a new file
+		// and count everything twice.
+		if i.head == "" {
+			if h, err := fingerprint(i.f); err == nil {
+				i.head = h
+			}
+		}
+		if err := i.store(chunk, off); err != nil {
+			return fmt.Errorf("store statistics: %w", err)
+		}
+		i.off = off
+		i.lines += int64(inChunk)
+		if newest > i.last {
+			i.last = newest
+		}
+		for m, c := range minutes {
+			cur := i.minutes[m]
+			if cur == nil {
+				cur = &minuteCount{}
+				i.minutes[m] = cur
+			}
+			cur.requests += c.requests
+			cur.denied += c.denied
+			cur.errors += c.errors
+		}
+		clear(minutes)
+		i.pruneMinutes()
+		chunk, inChunk = newRollup(), 0
+		return nil
+	}
+
 	for {
 		line, rerr := r.ReadString('\n')
 		if rerr != nil {
@@ -202,67 +324,31 @@ func (i *Ingestor) readAvailable() (counted int, rotated bool, err error) {
 			continue
 		}
 		counted++
+		inChunk++
 		if e.Time > newest {
 			newest = e.Time
 		}
-
-		k := aggKey{hour: e.Time / 3600 * 3600, client: e.Client, user: e.User, domain: e.Domain}
-		a := batch[k]
-		if a == nil {
-			a = &agg{}
-			batch[k] = a
-		}
-		a.requests++
-		a.bytes += e.Bytes
+		chunk.add(e)
 		mc := minutes[e.Time/60]
 		if mc == nil {
 			mc = &minuteCount{}
 			minutes[e.Time/60] = mc
 		}
 		mc.requests++
-		if e.Hit() {
-			a.hits++
-			a.hitBytes += e.Bytes
-		}
 		if e.Denied() {
-			a.denied++
 			mc.denied++
-			denied = append(denied, e)
 		}
 		if e.Failed() {
-			a.errors++
 			mc.errors++
 		}
+		if inChunk >= i.chunk {
+			if err := flush(); err != nil {
+				return 0, false, err
+			}
+		}
 	}
-
-	if off != i.off || len(batch) > 0 {
-		// A file that was empty when opened has no fingerprint yet; take it now
-		// that it has a first line, or a restart would mistake it for a new file
-		// and count everything twice.
-		if i.head == "" {
-			if h, err := fingerprint(i.f); err == nil {
-				i.head = h
-			}
-		}
-		if err := i.store(batch, denied, off); err != nil {
-			return 0, false, fmt.Errorf("store statistics: %w", err)
-		}
-		i.off = off
-		i.lines += int64(counted)
-		if newest > i.last {
-			i.last = newest
-		}
-		for m, c := range minutes {
-			cur := i.minutes[m]
-			if cur == nil {
-				cur = &minuteCount{}
-				i.minutes[m] = cur
-			}
-			cur.requests += c.requests
-			cur.denied += c.denied
-			cur.errors += c.errors
-		}
-		i.pruneMinutes()
+	if err := flush(); err != nil {
+		return 0, false, err
 	}
 
 	// Rotation: the path now points to a different file than the one we hold
@@ -285,35 +371,87 @@ func (i *Ingestor) readAvailable() (counted int, rotated bool, err error) {
 	return counted, false, nil
 }
 
-// store writes one batch and the new read position in a single transaction, so
-// a crash can never count a line twice.
-func (i *Ingestor) store(batch map[aggKey]*agg, denied []Entry, off int64) error {
+// store writes one chunk and the new read position in a single transaction,
+// so a crash can never count a line twice.
+func (i *Ingestor) store(r *rollup, off int64) error {
 	tx, err := i.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 
-	if len(batch) > 0 {
-		stmt, err := tx.Prepare(`INSERT INTO stats_hourly (hour, client, user, domain, requests, bytes, hits, hit_bytes, denied, errors)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT(hour, client, user, domain) DO UPDATE SET
-				requests = requests + excluded.requests, bytes = bytes + excluded.bytes,
-				hits = hits + excluded.hits, hit_bytes = hit_bytes + excluded.hit_bytes,
-				denied = denied + excluded.denied, errors = errors + excluded.errors`)
+	upsert := func(table, keys string, nkeys int, extra bool) (*sql.Stmt, error) {
+		cols := keys + ", requests, bytes, hits, denied"
+		set := "requests = requests + excluded.requests, bytes = bytes + excluded.bytes, hits = hits + excluded.hits, denied = denied + excluded.denied"
+		n := nkeys + 4
+		if extra {
+			cols += ", hit_bytes, errors"
+			set += ", hit_bytes = hit_bytes + excluded.hit_bytes, errors = errors + excluded.errors"
+			n += 2
+		}
+		ph := strings.TrimSuffix(strings.Repeat("?, ", n), ", ")
+		return tx.Prepare(fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s) ON CONFLICT(%s) DO UPDATE SET %s", table, cols, ph, keys, set))
+	}
+
+	st, err := upsert("traffic_hour", "hour", 1, true)
+	if err != nil {
+		return err
+	}
+	for h, a := range r.traffic {
+		if _, err := st.Exec(h, a.requests, a.bytes, a.hits, a.denied, a.hitBytes, a.errors); err != nil {
+			return err
+		}
+	}
+	st.Close()
+
+	for _, t := range []struct {
+		table, keys string
+		rows        map[keyed]*agg
+	}{
+		{"user_hour", "hour, user", r.users},
+		{"client_hour", "hour, client", r.clients},
+		{"domain_hour", "hour, domain", r.domainsH},
+		{"domain_day", "day, domain", r.domainsD},
+	} {
+		st, err := upsert(t.table, t.keys, 2, false)
 		if err != nil {
 			return err
 		}
-		defer stmt.Close()
-		for k, a := range batch {
-			if _, err := stmt.Exec(k.hour, k.client, k.user, k.domain, a.requests, a.bytes, a.hits, a.hitBytes, a.denied, a.errors); err != nil {
+		for k, a := range t.rows {
+			if _, err := st.Exec(k.t, k.a, a.requests, a.bytes, a.hits, a.denied); err != nil {
+				st.Close()
 				return err
 			}
 		}
+		st.Close()
+	}
+
+	st, err = tx.Prepare(`INSERT INTO who_domain_day (day, who, domain, requests, bytes, denied) VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT(day, who, domain) DO UPDATE SET requests = requests + excluded.requests,
+			bytes = bytes + excluded.bytes, denied = denied + excluded.denied`)
+	if err != nil {
+		return err
+	}
+	for k, a := range r.who {
+		if _, err := st.Exec(k.t, k.a, k.b, a.requests, a.bytes, a.denied); err != nil {
+			st.Close()
+			return err
+		}
+	}
+	st.Close()
+
+	denied := r.denied
+	if len(denied) > maxDeniedRows {
+		denied = denied[len(denied)-maxDeniedRows:]
 	}
 	for _, e := range denied {
 		if _, err := tx.Exec(`INSERT INTO denied_log (ts, client, user, method, url) VALUES (?, ?, ?, ?, ?)`,
 			e.Time, e.Client, e.User, e.Method, truncate(e.URL, 500)); err != nil {
+			return err
+		}
+	}
+	if len(denied) > 0 {
+		if _, err := tx.Exec(`DELETE FROM denied_log WHERE id NOT IN (SELECT id FROM denied_log ORDER BY id DESC LIMIT ?)`, maxDeniedRows); err != nil {
 			return err
 		}
 	}
@@ -372,17 +510,50 @@ func (i *Ingestor) Status() Status {
 	return st
 }
 
-// Prune deletes statistics older than retention, and old blocked requests.
+// Prune deletes statistics older than retention (the who-visited-what table
+// older than detailRetention), and old blocked requests.
 func (i *Ingestor) Prune(retention time.Duration) error {
-	cutoff := i.now().Add(-retention).Unix()
-	if _, err := i.db.Exec(`DELETE FROM stats_hourly WHERE hour < ?`, cutoff); err != nil {
-		return err
-	}
-	if _, err := i.db.Exec(`DELETE FROM denied_log WHERE ts < ?`, i.now().Add(-deniedKeep).Unix()); err != nil {
-		return err
+	now := i.now()
+	cutoff := now.Add(-retention).Unix()
+	for _, q := range []struct {
+		sql string
+		arg int64
+	}{
+		{`DELETE FROM traffic_hour WHERE hour < ?`, cutoff},
+		{`DELETE FROM user_hour WHERE hour < ?`, cutoff},
+		{`DELETE FROM client_hour WHERE hour < ?`, cutoff},
+		{`DELETE FROM domain_day WHERE day < ?`, cutoff},
+		{`DELETE FROM domain_hour WHERE hour < ?`, now.Add(-min(retention, domainHourKeep)).Unix()},
+		{`DELETE FROM who_domain_day WHERE day < ?`, now.Add(-min(retention, i.detailRetention())).Unix()},
+		{`DELETE FROM stats_hourly WHERE hour < ?`, cutoff},
+		{`DELETE FROM denied_log WHERE ts < ?`, now.Add(-deniedKeep).Unix()},
+	} {
+		if _, err := i.db.Exec(q.sql, q.arg); err != nil {
+			return err
+		}
 	}
 	_, err := i.db.Exec(`DELETE FROM denied_log WHERE id NOT IN (SELECT id FROM denied_log ORDER BY id DESC LIMIT ?)`, maxDeniedRows)
 	return err
+}
+
+// DefaultDetailRetention is how long "who visited which site" is kept unless
+// SetDetailRetention says otherwise.
+const DefaultDetailRetention = 31 * 24 * time.Hour
+
+// SetDetailRetention sets how long the per-person site history is kept.
+func (i *Ingestor) SetDetailRetention(d time.Duration) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.detail = d
+}
+
+func (i *Ingestor) detailRetention() time.Duration {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.detail > 0 {
+		return i.detail
+	}
+	return DefaultDetailRetention
 }
 
 // Run polls the log every interval and prunes once a day, until stop closes.

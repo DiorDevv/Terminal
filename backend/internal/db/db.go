@@ -166,9 +166,52 @@ CREATE TABLE IF NOT EXISTS blocklist_sources (
 	created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now'))
 );
 
--- Traffic statistics, aggregated from squid's access.log as it is read. One row
--- per hour, client, user and domain: enough for top lists, per-user traffic,
--- hit ratio and timelines, without storing every request.
+-- Traffic statistics, aggregated from squid's access.log as it is read. Each
+-- table answers one kind of question, so a report reads thousands of rows, not
+-- millions (a 4000-user company logs ~10 million requests a day):
+--   traffic_hour     totals and the timeline
+--   user_hour        per signed-in user (top users, daily quotas)
+--   client_hour      per client address
+--   domain_hour      per domain, kept a week (24h / 7d top lists)
+--   domain_day       per domain and day, kept as long as the rest (30d)
+--   who_domain_day   who visited which site on which day ("who" is the user,
+--                    or the address when nobody signed in); the largest table,
+--                    so it has its own, shorter retention
+-- "day" is the start of the local calendar day.
+CREATE TABLE IF NOT EXISTS traffic_hour (
+	hour INTEGER PRIMARY KEY,
+	requests INTEGER NOT NULL, bytes INTEGER NOT NULL, hits INTEGER NOT NULL,
+	hit_bytes INTEGER NOT NULL, denied INTEGER NOT NULL, errors INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS user_hour (
+	hour INTEGER NOT NULL, user TEXT NOT NULL,
+	requests INTEGER NOT NULL, bytes INTEGER NOT NULL, hits INTEGER NOT NULL, denied INTEGER NOT NULL,
+	PRIMARY KEY (hour, user)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS client_hour (
+	hour INTEGER NOT NULL, client TEXT NOT NULL,
+	requests INTEGER NOT NULL, bytes INTEGER NOT NULL, hits INTEGER NOT NULL, denied INTEGER NOT NULL,
+	PRIMARY KEY (hour, client)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS domain_hour (
+	hour INTEGER NOT NULL, domain TEXT NOT NULL,
+	requests INTEGER NOT NULL, bytes INTEGER NOT NULL, hits INTEGER NOT NULL, denied INTEGER NOT NULL,
+	PRIMARY KEY (hour, domain)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS domain_day (
+	day INTEGER NOT NULL, domain TEXT NOT NULL,
+	requests INTEGER NOT NULL, bytes INTEGER NOT NULL, hits INTEGER NOT NULL, denied INTEGER NOT NULL,
+	PRIMARY KEY (day, domain)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS who_domain_day (
+	day INTEGER NOT NULL, who TEXT NOT NULL, domain TEXT NOT NULL,
+	requests INTEGER NOT NULL, bytes INTEGER NOT NULL, denied INTEGER NOT NULL,
+	PRIMARY KEY (day, who, domain)
+) WITHOUT ROWID;
+
+-- Statistics as earlier versions kept them (one row per hour, client, user and
+-- domain): far too large for a big company. No longer written; existing rows
+-- are moved into the tables above once, and old backups restore into it.
 CREATE TABLE IF NOT EXISTS stats_hourly (
 	hour INTEGER NOT NULL,
 	client TEXT NOT NULL,
@@ -182,7 +225,6 @@ CREATE TABLE IF NOT EXISTS stats_hourly (
 	errors INTEGER NOT NULL,
 	PRIMARY KEY (hour, client, user, domain)
 );
-CREATE INDEX IF NOT EXISTS idx_stats_hourly_hour ON stats_hourly(hour);
 
 -- The most recent requests squid refused (403): who tried to reach what.
 CREATE TABLE IF NOT EXISTS denied_log (

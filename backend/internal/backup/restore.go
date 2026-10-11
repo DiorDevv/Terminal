@@ -178,7 +178,7 @@ var (
 		"alert_config", "proxy_users", "user_groups", "user_group_members", "limit_rules", "client_config",
 	}
 	accountTables = []string{"users"}
-	statsTables   = []string{"stats_hourly", "denied_log"}
+	statsTables   = []string{"traffic_hour", "user_hour", "client_hour", "domain_hour", "domain_day", "who_domain_day", "stats_hourly", "denied_log"}
 	// Never restored: login sessions, the audit log and the config history
 	// (records of what happened here), and the runtime state of the log reader
 	// and alerts (they describe this server's files and moments, not settings).
@@ -210,8 +210,21 @@ func countRows(q interface {
 	return Counts{
 		AccessRules: n("access_rules"), ACLs: n("acl_objects"), Restrictions: n("time_restrictions"),
 		Blocklists: n("blocklist_sources"), Limits: n("limit_rules"), UserGroups: n("user_groups"),
-		IPGroups: n("ip_groups"), PanelUsers: n("users"), StatsRows: n("stats_hourly"),
+		IPGroups: n("ip_groups"), PanelUsers: n("users"), StatsRows: statsHours(q, schema),
 	}
+}
+
+// statsHours is how many hours of statistics a database holds, in the current
+// layout or the one of earlier versions (stats_hourly).
+func statsHours(q interface {
+	QueryRow(string, ...any) *sql.Row
+}, schema string) int {
+	var n int
+	q.QueryRow(`SELECT COUNT(*) FROM ` + schema + `traffic_hour`).Scan(&n)
+	if n == 0 {
+		q.QueryRow(`SELECT COUNT(DISTINCT hour) FROM ` + schema + `stats_hourly`).Scan(&n)
+	}
+	return n
 }
 
 // countLines counts the entries of a passwd or list file.

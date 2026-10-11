@@ -66,7 +66,7 @@ export const countRows: { key: keyof BackupCounts; label: string; option?: keyof
   { key: "user_groups", label: "Foydalanuvchi guruhlari" },
   { key: "limits", label: "Cheklovlar" },
   { key: "panel_users", label: "Panel foydalanuvchilari", option: "panel_accounts" },
-  { key: "stats_rows", label: "Statistika (soatlik yozuvlar)", option: "stats" },
+  { key: "stats_rows", label: "Statistika (necha soatlik)", option: "stats" },
 ];
 
 /**

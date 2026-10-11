@@ -133,7 +133,8 @@ Panel `X-Forwarded-For`ga faqat `TRUSTED_PROXIES` (odatda `127.0.0.1`) dan ishon
 | `SQUID_MANAGER` / `SQUID_USE_SUDO` | `auto` / `false` | `systemd` yoki `direct`; sudo orqali ishga tushirish (o'rnatuvchi `true` qo'yadi) |
 | `SQUID_PASSWD_PATH`, `SQUID_BLACKLIST_PATH`, `SQUID_BLOCKLIST_DIR` | `/etc/squid/...` | Panel boshqaradigan fayllar |
 | `SQUID_MANAGER_URL` | `http://127.0.0.1:3128/squid-internal-mgr/info` | Jonli Squid ma'lumotlari |
-| `STATS_RETENTION_DAYS` | `90` | Statistika saqlanadigan muddat |
+| `STATS_RETENTION_DAYS` | `90` | Statistika (umumiy, foydalanuvchi, IP va domen kesimida) saqlanadigan muddat |
+| `DETAIL_RETENTION_DAYS` | `31` | "Kim qaysi saytga kirgan" (kunlik) jadvali saqlanadigan muddat. Eng katta jadval, shuning uchun alohida va qisqaroq |
 | `ALERT_CHECK_SECONDS` / `POLICY_CHECK_SECONDS` | `60` / `30` | Ogohlantirish va muddat/kvota tekshiruvi oralig'i |
 | `SQUID_AUTO_REAPPLY` / `REAPPLY_CHECK_SECONDS` | `true` / `15` | `squid.conf` butunlay almashtirilsa (paket yangilanishi), panel sozlamalarini avtomatik qayta qo'llash va tekshiruv oralig'i |
 | `BACKUP_DIR` / `AUTO_BACKUP_HOURS` / `BACKUP_KEEP` | DB yonida `backups` / `24` / `7` | Zaxiralar papkasi, avtomatik zaxira oralig'i (`0` = o'chiq), saqlanadigan avtomatik zaxiralar soni (qo'lda olinganlari o'chirilmaydi) |
