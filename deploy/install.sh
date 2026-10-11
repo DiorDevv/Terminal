@@ -257,20 +257,24 @@ EOF
 
 systemctl daemon-reload
 systemctl enable "${UNIT}" >/dev/null
+# Only this start's log lines: the panel prints its route table after the
+# password and certificate lines, so "the last N lines" would miss them.
+STARTED=$(date +%s)
 systemctl restart "${UNIT}"
 sleep 2
+startlog() { journalctl -u "${UNIT}" --no-pager --since "@${STARTED}" 2>/dev/null; }
 
 if systemctl is-active --quiet "${UNIT}"; then
   SCHEME=http
   if grep -qE '^[[:space:]]*TLS_MODE=(self-signed|files)' "$ENV_DIR/env" 2>/dev/null; then SCHEME=https; fi
   log "${UNIT} is running as user ${SVC_USER}: open ${SCHEME}://$(hostname -I 2>/dev/null | awk '{print $1}'):${PORT}"
   if [[ $SCHEME == https ]]; then
-    journalctl -u "${UNIT}" --no-pager -n 60 2>/dev/null | grep -E "certificate SHA-256" | tail -1 | sed 's/.*https: /  /' || true
+    startlog | grep -E "certificate SHA-256" | tail -1 | sed 's/.*https: /  /' || true
   fi
   echo
   echo "First-start admin password (shown once):"
-  journalctl -u "${UNIT}" --no-pager -n 40 2>/dev/null | grep -E "username:|password:" || echo "  (already created earlier — see journalctl -u ${UNIT})"
+  startlog | grep -E "username:|password:" || echo "  (already created earlier — see journalctl -u ${UNIT})"
 else
-  journalctl -u "${UNIT}" --no-pager -n 30 >&2 || true
+  startlog | grep -v '\[GIN-debug\]' | tail -30 >&2 || true
   die "${UNIT} failed to start"
 fi

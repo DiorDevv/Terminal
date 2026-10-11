@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
 
 	"squidadmin/backend/internal/api"
@@ -47,6 +48,13 @@ func main() {
 	}
 
 	cfg := config.Load()
+
+	// Gin's debug mode prints every route at start-up, burying the lines that
+	// matter (the first admin password, the certificate fingerprint) in the
+	// service log. GIN_MODE=debug brings it back.
+	if os.Getenv("GIN_MODE") == "" {
+		gin.SetMode(gin.ReleaseMode)
+	}
 
 	conn, err := db.Open(cfg.DBPath)
 	if err != nil {
