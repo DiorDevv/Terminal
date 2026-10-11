@@ -20,6 +20,7 @@ const pages: [string, string, RegExp][] = [
   ["Panel foydalanuvchilari", "/panel-users", /Panel foydalanuvchilari/],
   ["Audit log", "/audit", /Audit/],
   ["Ogohlantirishlar", "/alerts", /^Ogohlantirishlar$/],
+  ["Zaxira nusxalar", "/backups", /^Zaxira nusxalar$/],
   ["Sozlamalar", "/settings", /^Sozlamalar$/],
 ];
 

@@ -19,6 +19,7 @@ boshqarmaydi (bir nechta serverni boshqarish hozircha yo'q).
 | **Statistika** | `access.log`dan trafik, keshdan olinganlar, bloklashlar, top saytlar/qurilmalar/foydalanuvchilar, jonli Squid ma'lumotlari, disk, log aylantirish |
 | **Ogohlantirishlar** | Squid to'xtasa, disk to'lsa, bloklashlar yoki xatolar ko'paysa: Telegram, webhook, e-pochta |
 | **Tizim tekshiruvi** | Panel o'rnatilgan muhitni o'zi tekshiradi (18 ta tekshiruv): Squid va config, sudo ruxsatlari, fayllarga yozish, log o'qilishi, disk, HTTPS. Har bir muammo uchun sababi va nima qilish kerakligi yoziladi; Dashboard'da xabar chiqadi (administrator uchun). `squid.conf` panel tashqarisida o'zgarsa (qo'lda tahrir, paket yangilanishi) buni ham ko'rsatadi |
+| **Zaxira nusxalar** | Bir tugma bilan to'liq zaxira (qoidalar, proxy foydalanuvchilari va parollari, cheklovlar, ogohlantirishlar, `squid.conf`, blocklist'lar), kunlik avtomatik zaxira, yuklab olish. Tiklashdan oldin nima o'zgarishi ko'rsatiladi; tiklash oldidan joriy holat ham saqlanadi (tiklashni ham orqaga qaytarish mumkin) |
 | **Boshqaruv** | Rollar (kuzatuvchi / operator / admin), audit log, sessiyalar, majburiy parol almashtirish, blokirovka |
 
 ## Talablar
@@ -119,6 +120,7 @@ Panel `X-Forwarded-For`ga faqat `TRUSTED_PROXIES` (odatda `127.0.0.1`) dan ishon
 | `STATS_RETENTION_DAYS` | `90` | Statistika saqlanadigan muddat |
 | `ALERT_CHECK_SECONDS` / `POLICY_CHECK_SECONDS` | `60` / `30` | Ogohlantirish va muddat/kvota tekshiruvi oralig'i |
 | `SQUID_AUTO_REAPPLY` / `REAPPLY_CHECK_SECONDS` | `true` / `15` | `squid.conf` butunlay almashtirilsa (paket yangilanishi), panel sozlamalarini avtomatik qayta qo'llash va tekshiruv oralig'i |
+| `BACKUP_DIR` / `AUTO_BACKUP_HOURS` / `BACKUP_KEEP` | DB yonida `backups` / `24` / `7` | Zaxiralar papkasi, avtomatik zaxira oralig'i (`0` = o'chiq), saqlanadigan avtomatik zaxiralar soni (qo'lda olinganlari o'chirilmaydi) |
 | `MONITOR_DISK_PATHS` | log va DB papkasi | Diski kuzatiladigan yo'llar |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | `admin` / tasodifiy | Birinchi admin (parol berilmasa, bir marta chop etiladi) |
 
@@ -143,6 +145,12 @@ Tiklash: fayllarni joyiga qo'yib, `sudo systemctl restart squid squidadmin`. Con
 git pull && sudo ./deploy/install.sh      # sozlamalar va ma'lumotlar saqlanib qoladi
 sudo ./deploy/install.sh --uninstall      # xizmatni, sudoers'ni, foydalanuvchini olib tashlaydi (ma'lumotlar qoladi)
 ```
+
+**Zaxira.** Panel har kuni `/var/lib/squidadmin/backups` ga avtomatik zaxira oladi. Server diski ishdan chiqsa
+ular ham yo'qoladi, shuning uchun **Zaxira nusxalar** sahifasidan vaqti-vaqti bilan yuklab olib, boshqa joyda saqlang
+(faylda parol xeshlari va Telegram/SMTP kalitlari bor). Yangi serverga ko'chirish: panelni o'rnating, kiring va
+"Fayldan tiklash". Yo'llar (`squid.conf`, `passwd`, blocklist papkasi) ikkala serverda bir xil bo'lishi kerak, aks holda
+panel tiklashdan oldin buni aytadi. Audit log va config tarixi tiklanmaydi (ular shu serverning yozuvi).
 
 **Squid paketini yangilash.** `apt upgrade` paytida `squid.conf` haqida so'ralsa, odatiy javob
 (o'zingizdagi versiyani qoldirish, `N`) xavfsiz. Paket versiyasini o'rnatsangiz (`Y`), Squid qisqa vaqt

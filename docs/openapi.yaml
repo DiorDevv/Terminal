@@ -187,6 +187,29 @@ paths:
       description: "Returns `{status, summary, checks[], generated_at}`. Each check has a stable `id`, a `group`, a `status` (ok, warn, fail, skip) and a raw technical `detail`. Names paths and privileges of the host, so admin only."
       x-role: admin
       responses: { "200": { description: report } }
+  /system/backups:
+    get: { summary: "Backups kept on the server, newest first: {backups: [{name, size, created_at, kind}], auto_hours}. kind is manual, auto or pre-restore", x-role: admin, responses: { "200": { description: list } } }
+    post: { summary: "Make a backup now and keep it on the server (database without sessions, squid.conf, passwd, blacklist, block lists)", x-role: admin, responses: { "200": { description: "{backup}" } } }
+  /system/backups/{name}:
+    delete: { summary: Delete a stored backup, x-role: admin, responses: { "200": { description: deleted }, "404": { description: no such backup } } }
+  /system/backups/{name}/download:
+    post: { summary: "Download a stored backup (.tar.gz). A POST so that it is audited: the file holds password hashes and alert secrets", x-role: admin, responses: { "200": { description: the archive }, "404": { description: no such backup } } }
+  /system/backups/{name}/preview:
+    post:
+      summary: What restoring a stored backup would change
+      description: "Returns `{manifest, current, backup, conf_added, conf_removed, problems[]}`: counts of each kind of thing now and in the backup, how squid.conf would change, and why the restore is impossible (different paths, squid rejects the config). Changes nothing."
+      x-role: admin
+      responses: { "200": { description: preview }, "404": { description: no such backup }, "422": { description: not a usable backup (damaged, unknown files, newer format) } }
+  /system/backups/{name}/restore:
+    post:
+      summary: Restore a stored backup
+      description: "Body `{panel_accounts, stats}` (both optional, default false). A backup of the current state is made first (`safety_backup` in the result). Puts back files, the database (rules, accounts, limits, alerts; with `panel_accounts` the panel's own accounts, which signs everyone out; with `stats` the statistics) and squid.conf, then reloads squid. Never rolls back the audit log or the config history."
+      x-role: admin
+      responses: { "200": { description: "{safety_backup, signed_out, reload_error}" }, "404": { description: no such backup }, "422": { description: not usable here (see preview problems) } }
+  /system/restore/preview:
+    post: { summary: "Preview a backup sent with the request (multipart field file, up to 512 MB); same answer as /system/backups/{name}/preview", x-role: admin, responses: { "200": { description: preview }, "422": { description: not a usable backup } } }
+  /system/restore:
+    post: { summary: "Restore a backup sent with the request (multipart field file; options as JSON in field options); same as /system/backups/{name}/restore", x-role: admin, responses: { "200": { description: "{safety_backup, signed_out, reload_error}" }, "422": { description: not usable here } } }
   /squid/drift:
     get:
       summary: Whether squid.conf was changed outside the panel

@@ -7,6 +7,7 @@ import {
   Clock,
   FileCode2,
   Gauge,
+  HardDriveDownload,
   History,
   LayoutDashboard,
   LogOut,
@@ -50,6 +51,7 @@ const navItems: {
   { to: "/panel-users", label: "Panel foydalanuvchilari", icon: UserCog, min: "admin" },
   { to: "/audit", label: "Audit log", icon: ClipboardList, min: "admin" },
   { to: "/alerts", label: "Ogohlantirishlar", icon: Bell, min: "admin" },
+  { to: "/backups", label: "Zaxira nusxalar", icon: HardDriveDownload, min: "admin" },
   { to: "/system", label: "Tizim tekshiruvi", icon: Stethoscope, min: "admin" },
   { to: "/settings", label: "Sozlamalar", icon: SettingsIcon, min: "viewer" },
 ];

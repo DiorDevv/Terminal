@@ -16,6 +16,7 @@ import (
 	"squidadmin/backend/internal/api/handlers"
 	"squidadmin/backend/internal/audit"
 	"squidadmin/backend/internal/auth"
+	"squidadmin/backend/internal/backup"
 	"squidadmin/backend/internal/db"
 	"squidadmin/backend/internal/doctor"
 	"squidadmin/backend/internal/monitor"
@@ -75,6 +76,10 @@ func newEnv(t *testing.T) *env {
 		t.Fatalf("EnsureAuthDirectives: %v", err)
 	}
 	policy := squid.NewUserPolicy(conn, mgr, userMgr, nil)
+	backups := backup.NewService(conn, backup.Paths{
+		DB: filepath.Join(dir, "api.db"), SquidConf: confPath, Passwd: passwd,
+		Blacklist: filepath.Join(dir, "blocked.txt"), BlocklistDir: filepath.Join(dir, "lists"), Dir: filepath.Join(dir, "backups"),
+	}, mgr, "test")
 	monitorH := handlers.NewMonitorHandler(monitor.NewStore(conn), ingest, alerts, mgr, logDir, "http://127.0.0.1:1/info", []string{dir})
 
 	r := NewRouter(Deps{
@@ -94,6 +99,7 @@ func newEnv(t *testing.T) *env {
 		AccessHandler:     handlers.NewAccessHandler(access, mgr, squid.PolicyEnv{BlacklistACL: "blocked_sites"}),
 		BlocklistsHandler: handlers.NewBlocklistsHandler(blocklists, mgr),
 		SystemHandler:     handlers.NewSystemHandler(doctor.Env{Mgr: mgr, DBPath: filepath.Join(dir, "api.db"), AccessLog: filepath.Join(logDir, "access.log"), BindAddr: "127.0.0.1", HtpasswdBin: "true"}),
+		BackupHandler:     handlers.NewBackupHandler(backups, 24),
 		AllowedOrigins:    []string{frontend},
 		TrustedProxies:    []string{"127.0.0.1"},
 	})

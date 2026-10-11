@@ -32,6 +32,8 @@ ALICE, ALICE_PW, ALICE_PW2 = "pg_alice", "alicepass-1", "alicepass-2"
 # playground, 1 minute by default); a deleted account or an old password keeps working
 # that long, so those checks wait for it.
 REVOKE_WAIT = 45
+BOB, BOB_PW = "pg_bob", "bobpass-123"
+made_backups = []                 # backups the scenario made, removed at the end
 REAPPLY_CACHE_MEM = "48 MB"       # a setting the package-upgrade check makes and expects back
 STOCK = os.path.join(PG_DIR, "etc", "squid.conf.stock")
 fails, skipped = [], []
@@ -104,6 +106,9 @@ if s != 200:
 def cleanup():
     admin.call("DELETE", f"/squid/blacklist/{SITE_BLOCKED}")
     admin.call("DELETE", f"/squid/users/{ALICE}")
+    admin.call("DELETE", f"/squid/users/{BOB}")
+    for name in made_backups:
+        admin.call("DELETE", f"/system/backups/{name}")
     s, r = admin.call("GET", "/squid/settings")
     if s == 200 and any(v["key"] == "cache_mem" and v["source"] == "panel" and v["values"] == [REAPPLY_CACHE_MEM] for v in r.get("settings", [])):
         admin.call("PUT", "/squid/settings", {"reset": ["cache_mem"]})
@@ -244,6 +249,51 @@ else:
     check("the audit log records it", wait_for(audited, 15, 0.5))
     s, r = admin.call("GET", "/squid/drift")
     check("afterwards the panel reports no drift", s == 200 and r.get("detected") is False, str(r))
+
+# ------------------------------------------------------------ backup and restore
+print("== backup and restore")
+if not LAN_IP:
+    skip("backup and restore", "this machine has no LAN address (hostname -I is empty)")
+else:
+    lan = lambda user=None, pw=None: code(URL, via=LAN_IP, user=user, password=pw)
+    s, r = admin.call("POST", "/squid/users", {"username": BOB, "password": BOB_PW})
+    s2, r2 = admin.call("POST", "/squid/blacklist", {"domain": SITE_BLOCKED})
+    check("setup: a proxy user and a blocked site", s == 200 and s2 == 200, f"{r} {r2}")
+    check("setup: he gets through", wait_for(lambda: lan(BOB, BOB_PW) == 200), str(lan(BOB, BOB_PW)))
+    before = conf()
+
+    s, r = admin.call("POST", "/system/backups")
+    name = r.get("backup", {}).get("name", "")
+    made_backups.append(name)
+    check("the panel makes a backup", s == 200 and name.endswith("-manual.tar.gz"), str(r))
+    mode = oct(os.stat(os.path.join(PG_DIR, "panel", "backups", name)).st_mode & 0o777) if name else "?"
+    check("the backup file is readable by the panel only (0600)", mode == "0o600", mode)
+
+    # Months later: the account is gone, the site unblocked.
+    admin.call("DELETE", f"/squid/users/{BOB}")
+    admin.call("DELETE", f"/squid/blacklist/{SITE_BLOCKED}")
+    check("after the changes his login is refused (once Squid's login cache expires)",
+          wait_for(lambda: lan(BOB, BOB_PW) == 407, REVOKE_WAIT, 1), str(lan(BOB, BOB_PW)))
+
+    s, p = admin.call("POST", f"/system/backups/{name}/preview")
+    check("the preview finds no problem and sees the difference",
+          s == 200 and p.get("problems") == [] and p["backup"]["proxy_users"] == p["current"]["proxy_users"] + 1, str(p))
+    s, r = admin.call("POST", f"/system/backups/{name}/restore", {})
+    safety = r.get("safety_backup", "")
+    made_backups.append(safety)
+    check("the restore succeeds and keeps a backup of the state before it",
+          s == 200 and safety.endswith("-pre-restore.tar.gz") and not r.get("reload_error"), str(r))
+    check("squid.conf is what it was when the backup was made", conf() == before)
+    check("his login works again, through the real proxy", wait_for(lambda: lan(BOB, BOB_PW) == 200, 15), str(lan(BOB, BOB_PW)))
+    passwd = os.path.join(PG_DIR, "etc", "passwd")
+    check("the password file is still readable by Squid's group", (os.stat(passwd).st_mode & 0o040) != 0 or os.stat(passwd).st_mode & 0o004 != 0)
+    if internet:
+        check(f"{SITE_BLOCKED} is blocked again", wait_for(lambda: code(f"http://{SITE_BLOCKED}/") == 403), str(code(f"http://{SITE_BLOCKED}/")))
+
+    # Undo: the safety backup brings back the state from before the restore.
+    s, r = admin.call("POST", f"/system/backups/{safety}/restore", {})
+    made_backups.append(r.get("safety_backup", ""))
+    check("restoring the safety backup undoes the restore", s == 200 and wait_for(lambda: lan(BOB, BOB_PW) == 407, REVOKE_WAIT, 1), str(r))
 
 print()
 if fails:

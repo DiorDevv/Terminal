@@ -32,6 +32,7 @@ type Deps struct {
 	MonitorHandler      *handlers.MonitorHandler
 	UserPolicyHandler   *handlers.UserPolicyHandler
 	SystemHandler       *handlers.SystemHandler
+	BackupHandler       *handlers.BackupHandler
 
 	// Web serves the built frontend for every path the API does not own. Nil
 	// (tests, or a separate frontend server) leaves those paths as plain 404s.
@@ -52,7 +53,10 @@ func NewRouter(d Deps) *gin.Engine {
 		log.Printf("warning: invalid trusted proxies %v: %v", d.TrustedProxies, err)
 	}
 
-	r.Use(SecurityHeaders(), LimitBody(MaxBodyBytes), CORS(d.AllowedOrigins), CSRF(d.AllowedOrigins))
+	r.Use(SecurityHeaders(), LimitBodyWith(MaxBodyBytes, map[string]int64{
+		"/api/system/restore/preview": MaxBackupBytes,
+		"/api/system/restore":         MaxBackupBytes,
+	}), CORS(d.AllowedOrigins), CSRF(d.AllowedOrigins))
 
 	if d.Web != nil {
 		r.NoRoute(d.Web)
@@ -186,6 +190,15 @@ func NewRouter(d Deps) *gin.Engine {
 		admin.GET("/audit", d.AuditHandler.List)
 
 		admin.GET("/system/check", d.SystemHandler.Check)
+
+		admin.GET("/system/backups", d.BackupHandler.List)
+		admin.POST("/system/backups", d.BackupHandler.Create)
+		admin.POST("/system/backups/:name/download", d.BackupHandler.Download)
+		admin.DELETE("/system/backups/:name", d.BackupHandler.Delete)
+		admin.POST("/system/backups/:name/preview", d.BackupHandler.PreviewStored)
+		admin.POST("/system/backups/:name/restore", d.BackupHandler.RestoreStored)
+		admin.POST("/system/restore/preview", d.BackupHandler.PreviewUpload)
+		admin.POST("/system/restore", d.BackupHandler.RestoreUpload)
 
 		admin.POST("/monitor/logs/rotate", d.MonitorHandler.Rotate)
 		admin.GET("/monitor/alerts", d.MonitorHandler.Alerts)

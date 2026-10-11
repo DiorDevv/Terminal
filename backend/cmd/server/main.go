@@ -23,6 +23,7 @@ import (
 	"squidadmin/backend/internal/api/origin"
 	"squidadmin/backend/internal/audit"
 	"squidadmin/backend/internal/auth"
+	"squidadmin/backend/internal/backup"
 	"squidadmin/backend/internal/config"
 	"squidadmin/backend/internal/db"
 	"squidadmin/backend/internal/doctor"
@@ -166,6 +167,27 @@ func main() {
 	}
 	go userPolicy.Run(stopMonitor, time.Duration(cfg.PolicyCheckSeconds)*time.Second, log.Printf)
 
+	backupDir := cfg.BackupDir
+	if backupDir == "" {
+		backupDir = filepath.Join(filepath.Dir(cfg.DBPath), "backups")
+	}
+	backups := backup.NewService(conn, backup.Paths{
+		DB: cfg.DBPath, SquidConf: cfg.SquidConfPath, Passwd: cfg.PasswdPath,
+		Blacklist: cfg.BlacklistPath, BlocklistDir: cfg.BlocklistDir, Dir: backupDir,
+	}, squidMgr, version)
+	backups.KeepAuto = cfg.BackupKeep
+	// The restored squid.conf already holds the restored rules; account
+	// blocks also depend on today's usage, so they are brought up to date.
+	backups.AfterRestore = func() error {
+		if _, err := userPolicy.Sync(); err != nil {
+			log.Printf("warning: user policy after restore: %v", err)
+		}
+		return squidMgr.Reconfigure()
+	}
+	if cfg.AutoBackupHours > 0 {
+		go backups.RunAuto(stopMonitor, time.Duration(cfg.AutoBackupHours)*time.Hour, log.Printf)
+	}
+
 	origins := origin.ParseList(cfg.FrontendOrigin)
 
 	router := api.NewRouter(api.Deps{
@@ -201,6 +223,7 @@ func main() {
 			BindAddr:      cfg.BindAddr,
 			CookieSecure:  cfg.CookieSecure,
 		}),
+		BackupHandler:  handlers.NewBackupHandler(backups, cfg.AutoBackupHours),
 		MonitorHandler: handlers.NewMonitorHandler(statsStore, ingestor, alerts, squidMgr, logDir, cfg.SquidManagerURL, disks),
 		Web:            web.Handler(),
 		AllowedOrigins: origins,

@@ -9,6 +9,7 @@ import { ToastProvider } from "./lib/toast";
 import AccessRules from "./pages/AccessRules";
 import Alerts from "./pages/Alerts";
 import Audit from "./pages/Audit";
+import Backups from "./pages/Backups";
 import Blacklist from "./pages/Blacklist";
 import Blocklists from "./pages/Blocklists";
 import ChangePassword from "./pages/ChangePassword";
@@ -55,6 +56,7 @@ const pages: PageRoute[] = [
   { path: "/panel-users", element: <PanelUsers />, min: "admin" },
   { path: "/audit", element: <Audit />, min: "admin" },
   { path: "/alerts", element: <Alerts />, min: "admin" },
+  { path: "/backups", element: <Backups />, min: "admin" },
   { path: "/system", element: <SystemCheck />, min: "admin" },
   { path: "/settings", element: <Settings /> },
 ];

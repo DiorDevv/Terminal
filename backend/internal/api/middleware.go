@@ -47,10 +47,24 @@ func SecurityHeaders() gin.HandlerFunc {
 // client could make the login endpoint buffer an arbitrarily large body.
 const MaxBodyBytes = 4 << 20
 
+// MaxBackupBytes is the largest backup that can be uploaded for a restore
+// (statistics and downloaded block lists make backups the largest bodies).
+const MaxBackupBytes = 512 << 20
+
 func LimitBody(max int64) gin.HandlerFunc {
+	return LimitBodyWith(max, nil)
+}
+
+// LimitBodyWith is LimitBody with a different cap for the routes named in
+// overrides (by their full route path).
+func LimitBodyWith(max int64, overrides map[string]int64) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if c.Request.Body != nil {
-			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, max)
+			limit := max
+			if o, ok := overrides[c.FullPath()]; ok {
+				limit = o
+			}
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 		}
 		c.Next()
 	}

@@ -69,6 +69,13 @@ type Config struct {
 	AutoReapply         bool
 	ReapplyCheckSeconds int
 
+	// BackupDir is where backups are kept on the server (default: "backups"
+	// next to the database). AutoBackupHours is how often one is made
+	// automatically (0 = never); BackupKeep is how many automatic ones are kept.
+	BackupDir       string
+	AutoBackupHours int
+	BackupKeep      int
+
 	SquidService string
 	SystemctlBin string
 	// SquidManager is "auto", "systemd" or "direct".
@@ -97,6 +104,16 @@ func envBool(key string, fallback bool) bool {
 func envInt(key string, fallback int) int {
 	if v := os.Getenv(key); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return fallback
+}
+
+// envIntZero is envInt that also accepts 0 (to switch something off).
+func envIntZero(key string, fallback int) int {
+	if v := os.Getenv(key); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
 			return n
 		}
 	}
@@ -134,6 +151,9 @@ func Load() Config {
 		PolicyCheckSeconds:     envInt("POLICY_CHECK_SECONDS", 30),
 		AutoReapply:            envBool("SQUID_AUTO_REAPPLY", true),
 		ReapplyCheckSeconds:    envInt("REAPPLY_CHECK_SECONDS", 15),
+		BackupDir:              os.Getenv("BACKUP_DIR"),
+		AutoBackupHours:        envIntZero("AUTO_BACKUP_HOURS", 24),
+		BackupKeep:             envInt("BACKUP_KEEP", 7),
 		SquidService:           envOr("SQUID_SERVICE", "squid"),
 		SystemctlBin:           envOr("SYSTEMCTL_BIN", "systemctl"),
 		SquidManager:           envOr("SQUID_MANAGER", "auto"),

@@ -182,6 +182,11 @@ func (m *Manager) Restore(id int64) error {
 	})
 }
 
+// ValidateConfig asks squid whether content would parse, without writing it.
+func (m *Manager) ValidateConfig(content string) error {
+	return m.validateContent(content)
+}
+
 func (m *Manager) validateContent(content string) error {
 	tmp, err := os.CreateTemp("", "squid-*.conf")
 	if err != nil {
