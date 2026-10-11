@@ -7,9 +7,12 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
+
+	"squidadmin/backend/internal/secret"
 )
 
 var (
@@ -34,12 +37,17 @@ const (
 
 // User is a panel account (not a squid proxy user).
 type User struct {
-	ID                 int64     `json:"id"`
-	Username           string    `json:"username"`
-	Role               Role      `json:"role"`
-	Disabled           bool      `json:"disabled"`
-	MustChangePassword bool      `json:"must_change_password"`
-	CreatedAt          time.Time `json:"created_at"`
+	ID                 int64  `json:"id"`
+	Username           string `json:"username"`
+	Role               Role   `json:"role"`
+	Disabled           bool   `json:"disabled"`
+	MustChangePassword bool   `json:"must_change_password"`
+	// TwoFactor is true when the account signs in with a one-time code too.
+	TwoFactor bool `json:"two_factor"`
+	// MustEnrollTwoFactor is set for an administrator without two-factor login
+	// while the panel requires it: until enrolled, nothing else is allowed.
+	MustEnrollTwoFactor bool      `json:"must_enroll_2fa"`
+	CreatedAt           time.Time `json:"created_at"`
 }
 
 // Session is one logged-in browser.
@@ -56,11 +64,26 @@ type Session struct {
 type Service struct {
 	db  *sql.DB
 	now func() time.Time
+
+	// box seals the two-factor secrets; nil keeps them in the clear (tests).
+	box *secret.Box
+	// requireAdmin2FA mirrors the panel setting, read on every request.
+	requireAdmin2FA atomic.Bool
+	// Issuer names the panel in authenticator apps.
+	Issuer string
 }
 
 func NewService(db *sql.DB) *Service {
-	return &Service{db: db, now: time.Now}
+	s := &Service{db: db, now: time.Now, Issuer: "Squid Admin"}
+	var v string
+	if db.QueryRow(`SELECT value FROM panel_settings WHERE key = 'require_admin_2fa'`).Scan(&v) == nil {
+		s.requireAdmin2FA.Store(v == "1")
+	}
+	return s
 }
+
+// SetBox makes the service seal two-factor secrets with box.
+func (s *Service) SetBox(box *secret.Box) { s.box = box }
 
 // dummyHash is compared against when the username doesn't exist, so a login
 // for an unknown user takes as long as one for a real user and the response
@@ -85,21 +108,22 @@ func hashPassword(password string) (string, error) {
 	return string(h), err
 }
 
-const userColumns = `id, username, role, disabled, must_change_password, created_at`
+const userColumns = `id, username, role, disabled, must_change_password, totp_enabled, created_at`
 
 type scanner interface{ Scan(dest ...any) error }
 
 func scanUser(s scanner) (User, error) {
 	var u User
 	var role string
-	var disabled, must int
+	var disabled, must, totp int
 	var created sql.NullString
-	if err := s.Scan(&u.ID, &u.Username, &role, &disabled, &must, &created); err != nil {
+	if err := s.Scan(&u.ID, &u.Username, &role, &disabled, &must, &totp, &created); err != nil {
 		return User{}, err
 	}
 	u.Role = Role(role)
 	u.Disabled = disabled != 0
 	u.MustChangePassword = must != 0
+	u.TwoFactor = totp != 0
 	u.CreatedAt = parseDBTime(created)
 	return u, nil
 }
@@ -228,7 +252,20 @@ func (s *Service) Login(username, password, ip, userAgent string) (string, User,
 	if err != nil {
 		return "", User{}, err
 	}
+	if user.TwoFactor {
+		// The password was right; the session waits for the code.
+		challenge, err := s.newChallenge(id, ip)
+		if err != nil {
+			return "", User{}, err
+		}
+		return "", user, &SecondFactorRequired{Challenge: challenge}
+	}
+	return s.openSession(user, ip, userAgent)
+}
 
+// openSession creates a session for an authenticated user.
+func (s *Service) openSession(user User, ip, userAgent string) (string, User, error) {
+	now := s.now()
 	token, err := newToken()
 	if err != nil {
 		return "", User{}, err
@@ -237,10 +274,11 @@ func (s *Service) Login(username, password, ip, userAgent string) (string, User,
 	_, err = s.db.Exec(
 		`INSERT INTO sessions (token_hash, user_id, created_at, last_seen, expires_at, ip, user_agent)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		hashToken(token), id, now.Unix(), now.Unix(), now.Add(sessionMax).Unix(), ip, truncate(userAgent, 200))
+		hashToken(token), user.ID, now.Unix(), now.Unix(), now.Add(sessionMax).Unix(), ip, truncate(userAgent, 200))
 	if err != nil {
 		return "", User{}, err
 	}
+	user.MustEnrollTwoFactor = s.mustEnroll(user)
 	return token, user, nil
 }
 
@@ -256,16 +294,16 @@ func (s *Service) Authenticate(token string) (User, Session, error) {
 		created, seen, expires int64
 		uid                    int64
 		username, role         string
-		disabled, must         int
+		disabled, must, totp   int
 		userCreated            sql.NullString
 	)
 	err := s.db.QueryRow(
 		`SELECT s.id, s.created_at, s.last_seen, s.expires_at, s.ip, s.user_agent,
-		        u.id, u.username, u.role, u.disabled, u.must_change_password, u.created_at
+		        u.id, u.username, u.role, u.disabled, u.must_change_password, u.totp_enabled, u.created_at
 		 FROM sessions s JOIN users u ON u.id = s.user_id
 		 WHERE s.token_hash = ?`, hashToken(token),
 	).Scan(&sess.ID, &created, &seen, &expires, &sess.IP, &sess.UserAgent,
-		&uid, &username, &role, &disabled, &must, &userCreated)
+		&uid, &username, &role, &disabled, &must, &totp, &userCreated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, Session{}, ErrSessionInvalid
 	}
@@ -291,9 +329,10 @@ func (s *Service) Authenticate(token string) (User, Session, error) {
 
 	user := User{
 		ID: uid, Username: username, Role: Role(role),
-		Disabled: disabled != 0, MustChangePassword: must != 0,
+		Disabled: disabled != 0, MustChangePassword: must != 0, TwoFactor: totp != 0,
 		CreatedAt: parseDBTime(userCreated),
 	}
+	user.MustEnrollTwoFactor = s.mustEnroll(user)
 	return user, sess, nil
 }
 

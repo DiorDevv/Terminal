@@ -1,6 +1,7 @@
-import { KeyRound, Laptop, LogOut, Settings as SettingsIcon } from "lucide-react";
+import { KeyRound, Laptop, LogOut, Settings as SettingsIcon, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { PasswordForm } from "../components/PasswordForm";
+import { TwoFactorCard } from "../components/TwoFactorCard";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { IconBadge } from "../components/ui/IconBadge";
@@ -93,6 +94,16 @@ export default function Settings() {
           <p className="mt-4 text-xs leading-relaxed text-neutral-500">
             Parol o'zgartirilganda boshqa qurilmalardagi sessiyalaringiz tugatiladi.
           </p>
+        </Card>
+
+        <Card className="p-6">
+          <div className="mb-5 flex items-center gap-2.5">
+            <IconBadge size={32}>
+              <ShieldCheck size={15} />
+            </IconBadge>
+            <span className="text-sm font-medium text-neutral-200">Ikki bosqichli kirish</span>
+          </div>
+          <TwoFactorCard />
         </Card>
 
         <Card className="overflow-hidden">

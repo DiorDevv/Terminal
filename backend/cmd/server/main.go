@@ -32,6 +32,7 @@ import (
 	"squidadmin/backend/internal/doctor"
 	"squidadmin/backend/internal/monitor"
 	"squidadmin/backend/internal/preflight"
+	"squidadmin/backend/internal/secret"
 	"squidadmin/backend/internal/squid"
 	"squidadmin/backend/internal/tlsserve"
 	"squidadmin/backend/internal/web"
@@ -68,7 +69,19 @@ func main() {
 	}
 	defer conn.Close()
 
+	// Secrets kept in the database (two-factor keys, alert channel tokens) are
+	// sealed with a key in a separate file next to it.
+	keyFile := cfg.SecretKeyFile
+	if keyFile == "" {
+		keyFile = filepath.Join(filepath.Dir(cfg.DBPath), "secret.key")
+	}
+	box, err := secret.LoadOrCreate(keyFile)
+	if err != nil {
+		log.Fatalf("secret key: %v", err)
+	}
+
 	authSvc := auth.NewService(conn)
+	authSvc.SetBox(box)
 	bootstrapAdmin(authSvc, cfg)
 
 	auditStore := audit.NewStore(conn)
@@ -198,6 +211,7 @@ func main() {
 		Blacklist: cfg.BlacklistPath, BlocklistDir: cfg.BlocklistDir, Dir: backupDir,
 	}, squidMgr, version)
 	backups.KeepAuto = cfg.BackupKeep
+	backups.Box = box
 	// The restored squid.conf already holds the restored rules; account
 	// blocks also depend on today's usage, so they are brought up to date.
 	backups.AfterRestore = func() error {

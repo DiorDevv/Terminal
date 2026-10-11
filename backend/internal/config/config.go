@@ -30,6 +30,10 @@ type Config struct {
 	AdminUsername string
 	AdminPassword string
 
+	// SecretKeyFile seals the secrets kept in the database (default:
+	// secret.key next to it).
+	SecretKeyFile string
+
 	// TLSMode makes the panel serve HTTPS itself: "self-signed" (a certificate
 	// it makes and keeps next to the database) or "files" (TLSCertFile and
 	// TLSKeyFile). Empty or "off" serves plain HTTP (behind a reverse proxy).
@@ -147,6 +151,7 @@ func Load() Config {
 		BasicAuthHelper:        envOr("SQUID_BASIC_AUTH_HELPER", "/usr/lib/squid/basic_ncsa_auth"),
 		AdminUsername:          envOr("ADMIN_USERNAME", "admin"),
 		AdminPassword:          os.Getenv("ADMIN_PASSWORD"),
+		SecretKeyFile:          os.Getenv("SECRET_KEY_FILE"),
 		TLSMode:                os.Getenv("TLS_MODE"),
 		TLSCertFile:            os.Getenv("TLS_CERT_FILE"),
 		TLSKeyFile:             os.Getenv("TLS_KEY_FILE"),

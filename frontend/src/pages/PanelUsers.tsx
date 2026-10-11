@@ -1,4 +1,4 @@
-import { KeyRound, Plus, ShieldCheck, Trash2, UserCog, UserX } from "lucide-react";
+import { KeyRound, Plus, ShieldCheck, ShieldOff, Trash2, UserCog, UserX } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useConfirm } from "../components/ConfirmDialog";
 import { ResetPasswordDialog } from "../components/ResetPasswordDialog";
@@ -41,10 +41,35 @@ export default function PanelUsers() {
   const toast = useToast();
   const confirm = useConfirm();
 
+  const [require2FA, setRequire2FA] = useState<boolean | null>(null);
+
   const load = useCallback(async () => {
-    const res = await api.get<{ users: User[] }>("/panel/users");
+    const [res, sec] = await Promise.all([
+      api.get<{ users: User[] }>("/panel/users"),
+      api.get<{ require_admin_2fa: boolean }>("/panel/security"),
+    ]);
     setUsers(res.data.users);
+    setRequire2FA(sec.data.require_admin_2fa);
   }, []);
+
+  async function setRequirement(on: boolean) {
+    await run(
+      () => api.put("/panel/security", { require_admin_2fa: on }),
+      on ? "Endi administratorlar ikki bosqichli kirishsiz ishlay olmaydi" : "Talab o'chirildi",
+      "Saqlab bo'lmadi",
+    );
+  }
+
+  async function resetTwoFactor(u: User) {
+    const ok = await confirm({
+      title: `${u.username}: ikki bosqichli kirishni o'chirish`,
+      description:
+        "Telefoni va zaxira kodlari yo'qolgan foydalanuvchi uchun. Uning barcha sessiyalari tugaydi, keyingi kirishda faqat parol so'raladi. Administrator bo'lsa va talab yoqilgan bo'lsa, qayta sozlashi kerak bo'ladi.",
+      confirmLabel: "O'chirish",
+    });
+    if (!ok) return;
+    await run(() => api.post(`/panel/users/${u.id}/2fa/reset`), `${u.username}: ikki bosqichli kirish o'chirildi`, "O'chirib bo'lmadi");
+  }
 
   useEffect(() => {
     load().catch((err) => toast.error(errorMessage(err, "Yuklab bo'lmadi")));
@@ -120,6 +145,24 @@ export default function PanelUsers() {
         description="Shu boshqaruv paneliga kira oladigan hisoblar (Squid proxy foydalanuvchilari bilan adashtirmang). Har biriga rol beriladi."
       />
 
+      <Card className="mb-6 flex flex-wrap items-center justify-between gap-3 p-5" data-testid="require-2fa">
+        <div className="min-w-0">
+          <div className="text-sm font-medium text-neutral-200">Administratorlar uchun ikki bosqichli kirish majburiy</div>
+          <p className="text-xs text-neutral-500">
+            Yoqilsa, ikki bosqichli kirishi yo'q administrator uni sozlamaguncha panelda hech narsa qila olmaydi. Avval o'zingiz uchun yoqing
+            (Sozlamalar sahifasi).
+          </p>
+        </div>
+        <Button
+          variant={require2FA ? "secondary" : "primary"}
+          disabled={busy || require2FA === null || (!require2FA && !me?.two_factor)}
+          onClick={() => setRequirement(!require2FA)}
+          title={!require2FA && !me?.two_factor ? "Avval o'zingiz uchun yoqing" : undefined}
+        >
+          {require2FA ? "O'chirish" : "Yoqish"}
+        </Button>
+      </Card>
+
       <Card className="mb-6 p-5">
         <form onSubmit={create} className="grid gap-4 sm:grid-cols-[1fr_1fr_190px_auto] sm:items-end">
           <div>
@@ -188,6 +231,14 @@ export default function PanelUsers() {
                             o'chirilgan
                           </span>
                         )}
+                        {u.two_factor ? (
+                          <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-300">2FA</span>
+                        ) : (
+                          u.role === "admin" &&
+                          require2FA && (
+                            <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">2FA sozlashi kerak</span>
+                          )
+                        )}
                         {u.must_change_password && (
                           <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
                             parol almashtirishi kerak
@@ -222,6 +273,17 @@ export default function PanelUsers() {
                     </Button>
                     {!isMe && (
                       <>
+                        {u.two_factor && (
+                          <Button
+                            variant="ghost"
+                            disabled={busy}
+                            onClick={() => resetTwoFactor(u)}
+                            icon={<ShieldOff size={13} />}
+                            className="!px-2.5 !py-1.5 text-xs"
+                          >
+                            2FA'ni o'chirish
+                          </Button>
+                        )}
                         <Button
                           variant="ghost"
                           disabled={busy}

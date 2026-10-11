@@ -20,6 +20,7 @@ api.interceptors.response.use(
   (res) => res,
   (err) => {
     // A failed *login* is also a 401, but it isn't a lost session.
+    // (also the second step, /auth/login/2fa: a wrong code is not a lost session)
     const isLogin = err.config?.url?.includes("/auth/login");
     if (err.response?.status === 401 && !isLogin) onUnauthorized?.();
     return Promise.reject(err);

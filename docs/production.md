@@ -84,6 +84,8 @@ Panel ishga tushganda Squid **qayta yuklanmaydi**: proxyning ishlashi o'zgarmayd
 
 - [ ] Brauzerda `https://SERVER:8080`: sertifikat barmoq izi o'rnatuvchi chiqargan bilan bir xil.
       Admin bilan kiring va parolni almashtiring.
+- [ ] **Sozlamalar → Ikki bosqichli kirish**: o'zingiz uchun yoqing, zaxira kodlarni xavfsiz joyda saqlang. Keyin
+      **Panel foydalanuvchilari** sahifasida "Administratorlar uchun ikki bosqichli kirish majburiy" ni yoqing.
 - [ ] **Tizim tekshiruvi**: hammasi yashil (yoki ogohlantirishlar tushunarli).
 - [ ] Bir nechta xodim kompyuterida internet odatdagidek ishlaydi.
 - [ ] **Statistika** sahifasida so'rovlar paydo bo'lyapti (5–10 soniyada).

@@ -73,6 +73,8 @@ func NewRouter(d Deps) *gin.Engine {
 
 	loginLimiter := NewLoginRateLimiter(10, time.Minute)
 	r.POST("/api/auth/login", loginLimiter.Middleware(), d.AuthHandler.Login)
+	// The second step of a two-factor sign-in shares the login rate limit.
+	r.POST("/api/auth/login/2fa", loginLimiter.Middleware(), d.AuthHandler.LoginSecondFactor)
 
 	// Everything below needs a valid session. Audit sits right after auth so
 	// even refused requests (403) are recorded against the acting user; the
@@ -81,6 +83,7 @@ func NewRouter(d Deps) *gin.Engine {
 		SessionAuth(d.AuthSvc),
 		Audit(d.Audit),
 		RequirePasswordChange("/api/auth/me", "/api/auth/logout", "/api/auth/password"),
+		RequireTwoFactorEnrollment("/api/auth/me", "/api/auth/logout", "/api/auth/2fa", "/api/auth/2fa/setup", "/api/auth/2fa/enable"),
 		NewAPIRateLimiter(600, time.Minute).Middleware(),
 	)
 
@@ -90,6 +93,11 @@ func NewRouter(d Deps) *gin.Engine {
 	authed.PUT("/auth/password", d.AuthHandler.ChangePassword)
 	authed.GET("/auth/sessions", d.AuthHandler.Sessions)
 	authed.DELETE("/auth/sessions/:id", d.AuthHandler.RevokeSession)
+	authed.GET("/auth/2fa", d.AuthHandler.TwoFactorStatus)
+	authed.POST("/auth/2fa/setup", d.AuthHandler.TwoFactorSetup)
+	authed.POST("/auth/2fa/enable", d.AuthHandler.TwoFactorEnable)
+	authed.POST("/auth/2fa/disable", d.AuthHandler.TwoFactorDisable)
+	authed.POST("/auth/2fa/recovery-codes", d.AuthHandler.TwoFactorRecoveryCodes)
 
 	// viewer: read-only overview.
 	viewer := authed.Group("", RequireRole(auth.RoleViewer))
@@ -192,6 +200,9 @@ func NewRouter(d Deps) *gin.Engine {
 		admin.PUT("/panel/users/:id", d.PanelUsersHandler.Update)
 		admin.POST("/panel/users/:id/password", d.PanelUsersHandler.ResetPassword)
 		admin.DELETE("/panel/users/:id", d.PanelUsersHandler.Delete)
+		admin.POST("/panel/users/:id/2fa/reset", d.PanelUsersHandler.ResetTwoFactor)
+		admin.GET("/panel/security", d.PanelUsersHandler.Security)
+		admin.PUT("/panel/security", d.PanelUsersHandler.SetSecurity)
 
 		admin.GET("/audit", d.AuditHandler.List)
 

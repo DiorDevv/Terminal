@@ -20,6 +20,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"squidadmin/backend/internal/secret"
 	"squidadmin/backend/internal/squid"
 )
 
@@ -51,7 +52,7 @@ func invalid(format string, a ...any) error { return &InvalidError{fmt.Sprintf(f
 // writes only to fixed places.
 func allowedMember(name string) bool {
 	switch name {
-	case nameManifest, nameDB, nameConf, namePasswd, nameBlacklist:
+	case nameManifest, nameDB, nameConf, namePasswd, nameBlacklist, nameKey:
 		return true
 	}
 	return strings.HasPrefix(name, prefixLists) && listFileRe.MatchString(strings.TrimPrefix(name, prefixLists))
@@ -396,7 +397,7 @@ func (s *Service) Restore(a *Archive, opts Options) (Result, error) {
 	}
 
 	// 2. The database, in one transaction.
-	if err := s.restoreDB(a.dbPath, opts); err != nil {
+	if err := s.restoreDB(a, opts); err != nil {
 		revertFiles(changes)
 		return res, fmt.Errorf("restore the database, nothing was changed: %w", err)
 	}
@@ -490,7 +491,8 @@ func revertFiles(changes []fileChange) {
 // restoreDB replaces the restored tables with the backup's rows in one
 // transaction. Only the columns both databases have are copied, so a backup
 // from an older panel (fewer columns) restores with the defaults for the rest.
-func (s *Service) restoreDB(path string, opts Options) error {
+func (s *Service) restoreDB(a *Archive, opts Options) error {
+	path := a.dbPath
 	tables := append([]string{}, configTables...)
 	if opts.PanelAccounts {
 		tables = append(accountTables, tables...)
@@ -544,6 +546,9 @@ func (s *Service) restoreDB(path string, opts Options) error {
 			return fmt.Errorf("restore %s: %w", t, err)
 		}
 	}
+	if err := s.reseal(tx, a, opts); err != nil {
+		return err
+	}
 	if opts.PanelAccounts {
 		var admins int
 		if err := tx.QueryRow(`SELECT COUNT(*) FROM main.users WHERE role = 'admin' AND disabled = 0`).Scan(&admins); err != nil {
@@ -554,6 +559,55 @@ func (s *Service) restoreDB(path string, opts Options) error {
 		}
 	}
 	return tx.Commit()
+}
+
+// reseal moves the sealed secrets that came from the backup to this server's
+// key: the backup's key opens them (its own server may have had another key),
+// this server's seals them. Values from a backup made before secrets were
+// sealed are plain and simply get sealed.
+func (s *Service) reseal(tx *sql.Tx, a *Archive, opts Options) error {
+	if s.Box == nil {
+		return nil
+	}
+	from := s.Box
+	if k := a.files[nameKey]; k != nil {
+		b, err := secret.New(k)
+		if err != nil {
+			return fmt.Errorf("the key in the backup: %w", err)
+		}
+		from = b
+	}
+	if !opts.PanelAccounts {
+		return nil
+	}
+	rows, err := tx.Query(`SELECT id, totp_secret FROM main.users WHERE totp_secret != ''`)
+	if err != nil {
+		return err
+	}
+	type row struct {
+		id int64
+		v  string
+	}
+	var list []row
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.id, &r.v); err != nil {
+			rows.Close()
+			return err
+		}
+		list = append(list, r)
+	}
+	rows.Close()
+	for _, r := range list {
+		v, err := secret.Reseal(r.v, from, s.Box)
+		if err != nil {
+			return fmt.Errorf("two-factor key of a panel account cannot be opened: %w", err)
+		}
+		if _, err := tx.Exec(`UPDATE main.users SET totp_secret = ? WHERE id = ?`, v, r.id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // commonColumns lists the columns of table that exist both here and in the

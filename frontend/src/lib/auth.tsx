@@ -18,7 +18,14 @@ export interface User {
   role: Role;
   disabled: boolean;
   must_change_password: boolean;
+  /** Signs in with a one-time code too. */
+  two_factor: boolean;
+  /** An administrator who must set up two-factor login before anything else. */
+  must_enroll_2fa: boolean;
 }
+
+/** The first step of a sign-in: either done, or waiting for the code. */
+export type LoginOutcome = { kind: "done"; user: User } | { kind: "code"; challenge: string };
 
 const rank: Record<Role, number> = { viewer: 1, operator: 2, admin: 3 };
 
@@ -26,7 +33,9 @@ interface AuthContextValue {
   user: User | null;
   /** False until the first /auth/me answer arrives. */
   ready: boolean;
-  login: (username: string, password: string) => Promise<User>;
+  login: (username: string, password: string) => Promise<LoginOutcome>;
+  /** Second step of a two-factor sign-in. */
+  loginCode: (challenge: string, code: string) => Promise<{ user: User; used_recovery_code: boolean; recovery_codes_left: number }>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
   /** Whether the signed-in user holds at least this role. */
@@ -60,10 +69,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => setUnauthorizedHandler(null);
   }, []);
 
-  const login = useCallback(async (username: string, password: string) => {
-    const res = await api.post<{ user: User }>("/auth/login", { username, password });
+  const login = useCallback(async (username: string, password: string): Promise<LoginOutcome> => {
+    const res = await api.post<{ user?: User; two_factor_required?: boolean; challenge?: string }>("/auth/login", { username, password });
+    if (res.data.two_factor_required && res.data.challenge) return { kind: "code", challenge: res.data.challenge };
+    const user = res.data.user as User;
+    setUser(user);
+    return { kind: "done", user };
+  }, []);
+
+  const loginCode = useCallback(async (challenge: string, code: string) => {
+    const res = await api.post<{ user: User; used_recovery_code: boolean; recovery_codes_left: number }>("/auth/login/2fa", { challenge, code });
     setUser(res.data.user);
-    return res.data.user;
+    return res.data;
   }, []);
 
   const logout = useCallback(async () => {
@@ -79,11 +96,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       ready,
       login,
+      loginCode,
       logout,
       refresh,
       can: (min) => !!user && rank[user.role] >= rank[min],
     }),
-    [user, ready, login, logout, refresh],
+    [user, ready, login, loginCode, logout, refresh],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -109,6 +127,9 @@ export function RequireAuth({ children, min }: { children: ReactNode; min?: Role
   if (!user) return <Navigate to="/login" replace />;
   if (user.must_change_password && location.pathname !== "/change-password") {
     return <Navigate to="/change-password" replace />;
+  }
+  if (!user.must_change_password && user.must_enroll_2fa && location.pathname !== "/two-factor") {
+    return <Navigate to="/two-factor" replace />;
   }
   if (min && !can(min)) return <Navigate to="/" replace />;
   return <>{children}</>;

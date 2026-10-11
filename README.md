@@ -21,7 +21,7 @@ boshqarmaydi (bir nechta serverni boshqarish hozircha yo'q).
 | **Ogohlantirishlar** | Squid to'xtasa, disk to'lsa, bloklashlar yoki xatolar ko'paysa: Telegram, webhook, e-pochta |
 | **Tizim tekshiruvi** | Panel o'rnatilgan muhitni o'zi tekshiradi (18 ta tekshiruv): Squid va config, sudo ruxsatlari, fayllarga yozish, log o'qilishi, disk, HTTPS. Har bir muammo uchun sababi va nima qilish kerakligi yoziladi; Dashboard'da xabar chiqadi (administrator uchun). `squid.conf` panel tashqarisida o'zgarsa (qo'lda tahrir, paket yangilanishi) buni ham ko'rsatadi |
 | **Zaxira nusxalar** | Bir tugma bilan to'liq zaxira (qoidalar, proxy foydalanuvchilari va parollari, cheklovlar, ogohlantirishlar, `squid.conf`, blocklist'lar), kunlik avtomatik zaxira, yuklab olish. Tiklashdan oldin nima o'zgarishi ko'rsatiladi; tiklash oldidan joriy holat ham saqlanadi (tiklashni ham orqaga qaytarish mumkin) |
-| **Boshqaruv** | Rollar (kuzatuvchi / operator / admin), audit log, sessiyalar, majburiy parol almashtirish, blokirovka |
+| **Boshqaruv** | Rollar (kuzatuvchi / operator / admin), audit log, sessiyalar, majburiy parol almashtirish, blokirovka. **Ikki bosqichli kirish** (Google/Microsoft Authenticator, QR kod, 10 ta bir martalik zaxira kod), administratorlar uchun majburiy qilish mumkin; telefon yo'qolsa boshqa admin o'chira oladi. Bazadagi sirlar (2FA kalitlari) alohida kalit fayli bilan shifrlangan |
 
 ## Talablar
 
@@ -121,6 +121,7 @@ Panel `X-Forwarded-For`ga faqat `TRUSTED_PROXIES` (odatda `127.0.0.1`) dan ishon
 |---|---|---|
 | `PORT` / `BIND_ADDR` | `8080` / hammasi | Qaysi manzilda tinglaydi |
 | `DB_PATH` | `./data/squidadmin.db` | Ma'lumotlar bazasi (o'rnatuvchi `/var/lib/squidadmin` qo'yadi) |
+| `SECRET_KEY_FILE` | baza yonida `secret.key` | Bazadagi sirlarni shifrlaydigan kalit (birinchi ishga tushishda yaratiladi, `0600`). Zaxira nusxaga kiradi: tiklashda sirlar shu serverning kaliti bilan qayta shifrlanadi |
 | `FRONTEND_ORIGIN` | `http://localhost:5173` | Qo'shimcha ruxsat etilgan brauzer manzillari (panel o'z manzilini o'zi ruxsat etadi) |
 | `TLS_MODE` | `off` (o'rnatuvchi: `self-signed`) | Panel HTTPS'ni o'zi beradi: `self-signed`, `files` yoki `off` |
 | `TLS_CERT_FILE` / `TLS_KEY_FILE` | | `TLS_MODE=files` uchun sertifikat va kalit (almashtirilsa o'zi qayta o'qiladi) |

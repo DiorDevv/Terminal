@@ -112,10 +112,27 @@ paths:
   /auth/login:
     post:
       summary: Sign in; sets the session cookie
-      description: Body `{username, password}`. Answers `401` for wrong credentials, `429` when locked out or rate limited.
+      description: "Body `{username, password}`. Answers `401` for wrong credentials, `429` when locked out or rate limited. For an account with two-factor login the answer is `{two_factor_required: true, challenge}` and no cookie: finish with `/auth/login/2fa`."
       x-role: public
       security: []
-      responses: { "200": { description: "{user}" }, "401": { description: invalid credentials }, "429": { description: too many attempts } }
+      responses: { "200": { description: "{user} or {two_factor_required, challenge}" }, "401": { description: invalid credentials }, "429": { description: too many attempts } }
+  /auth/login/2fa:
+    post:
+      summary: Second step of a two-factor sign-in; sets the session cookie
+      description: "Body `{challenge, code}`: the code from the authenticator app or an unused recovery code. A challenge lives 5 minutes and allows 5 tries; then `401` with code `challenge_invalid` (enter the password again). Shares the login rate limit."
+      x-role: public
+      security: []
+      responses: { "200": { description: "{user, recovery_codes_left, used_recovery_code}" }, "401": { description: wrong code or expired challenge }, "429": { description: too many attempts } }
+  /auth/2fa:
+    get: { summary: "Own two-factor status: {enabled, recovery_codes_left, required}", x-role: any, responses: { "200": { description: status } } }
+  /auth/2fa/setup:
+    post: { summary: "Start enrolling: a new secret (not in force until enabled) as text, otpauth URI and QR code (PNG data URL)", x-role: any, responses: { "200": { description: "{secret, uri, qr}" }, "409": { description: already on } } }
+  /auth/2fa/enable:
+    post: { summary: "Turn two-factor login on with the first code from the app; returns 10 one-time recovery codes (shown once)", x-role: any, responses: { "200": { description: "{recovery_codes}" }, "422": { description: wrong code } } }
+  /auth/2fa/disable:
+    post: { summary: "Turn two-factor login off; body {password, code}. Refused (409) for an administrator while the panel requires it", x-role: any, responses: { "200": { description: disabled }, "409": { description: required or not on }, "422": { description: wrong password or code } } }
+  /auth/2fa/recovery-codes:
+    post: { summary: "New recovery codes (the old ones stop working); body {code}", x-role: any, responses: { "200": { description: "{recovery_codes}" }, "422": { description: wrong code } } }
   /auth/logout:
     post:
       summary: Sign out (ends the session)
@@ -152,6 +169,11 @@ paths:
     delete: { summary: Delete a panel account, x-role: admin, responses: { "200": { description: deleted } } }
   /panel/users/{id}/password:
     post: { summary: Set a temporary password for a panel account, x-role: admin, responses: { "200": { description: reset } } }
+  /panel/users/{id}/2fa/reset:
+    post: { summary: "Remove another account's two-factor login (lost phone) and end its sessions", x-role: admin, responses: { "200": { description: removed }, "404": { description: no such user }, "409": { description: own account } } }
+  /panel/security:
+    get: { summary: "Panel security settings: {require_admin_2fa}", x-role: admin, responses: { "200": { description: settings } } }
+    put: { summary: "Require two-factor login for administrators (body {require_admin_2fa}). Refused while the caller has none: they would lock themselves into the setup page", x-role: admin, responses: { "200": { description: saved }, "409": { description: caller has no two-factor login } } }
   /audit:
     get: { summary: The audit log (who changed what), description: "Query: limit, before_id, username.", x-role: admin, responses: { "200": { description: "{entries}" } } }
 

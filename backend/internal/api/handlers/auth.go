@@ -55,7 +55,15 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	entry := audit.Entry{Username: req.Username, IP: c.ClientIP(), Action: "LOGIN"}
 
 	token, user, err := h.svc.Login(req.Username, req.Password, c.ClientIP(), c.GetHeader("User-Agent"))
+	var second *auth.SecondFactorRequired
 	switch {
+	case errors.As(err, &second):
+		// Password right; no session until the code. Not a 401: that would
+		// read as a failed login.
+		entry.Status, entry.Detail = http.StatusAccepted, "password accepted, waiting for the one-time code"
+		h.audit.Record(entry)
+		c.JSON(http.StatusOK, gin.H{"two_factor_required": true, "challenge": second.Challenge})
+		return
 	case errors.Is(err, auth.ErrLocked):
 		entry.Status, entry.Detail = http.StatusTooManyRequests, "account locked"
 		h.audit.Record(entry)

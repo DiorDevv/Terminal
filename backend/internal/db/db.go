@@ -65,6 +65,12 @@ var columnMigrations = []string{
 	`ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0`,
 	`ALTER TABLE users ADD COLUMN failed_logins INTEGER NOT NULL DEFAULT 0`,
 	`ALTER TABLE users ADD COLUMN locked_until INTEGER NOT NULL DEFAULT 0`,
+	// Two-factor login: the sealed TOTP secret (set while enrolling, enabled
+	// once a first code was right) and the newest step a code was accepted
+	// for, so a code works only once.
+	`ALTER TABLE users ADD COLUMN totp_secret TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE users ADD COLUMN totp_last_step INTEGER NOT NULL DEFAULT 0`,
 }
 
 const schema = `
@@ -289,6 +295,26 @@ CREATE TABLE IF NOT EXISTS user_group_members (
 
 -- Speed and download-size limits. spec is a JSON document (who it applies to
 -- and the numbers), see squid/limits.go.
+-- One-time recovery codes for two-factor login (bcrypt hashes).
+CREATE TABLE IF NOT EXISTS recovery_codes (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	code_hash TEXT NOT NULL
+);
+-- A password that was right, waiting for its second factor. Only a hash of
+-- the token is kept; it expires after a few minutes and a few wrong codes.
+CREATE TABLE IF NOT EXISTS login_challenges (
+	token_hash TEXT PRIMARY KEY,
+	user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	created_at INTEGER NOT NULL,
+	attempts INTEGER NOT NULL DEFAULT 0,
+	ip TEXT NOT NULL DEFAULT ''
+);
+-- Panel-wide switches set from the interface (key/value).
+CREATE TABLE IF NOT EXISTS panel_settings (
+	key TEXT PRIMARY KEY,
+	value TEXT NOT NULL
+);
 -- How client devices find the proxy (the PAC file): one JSON document.
 CREATE TABLE IF NOT EXISTS client_config (
 	id INTEGER PRIMARY KEY CHECK (id = 1),

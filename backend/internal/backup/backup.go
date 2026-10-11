@@ -27,6 +27,7 @@ import (
 	"sync"
 	"time"
 
+	"squidadmin/backend/internal/secret"
 	"squidadmin/backend/internal/squid"
 )
 
@@ -55,7 +56,11 @@ const (
 	nameConf      = "files/squid.conf"
 	namePasswd    = "files/passwd"
 	nameBlacklist = "files/blocked_sites.txt"
-	prefixLists   = "files/blocklists/"
+	// nameKey is the key that seals the secrets in the database copy: without
+	// it a restore elsewhere could not open them (they are re-sealed with the
+	// restoring server's own key).
+	nameKey     = "secret.key"
+	prefixLists = "files/blocklists/"
 )
 
 var (
@@ -122,6 +127,9 @@ type Service struct {
 	// KeepAuto and KeepPreRestore bound how many of those are kept.
 	KeepAuto       int
 	KeepPreRestore int
+	// Box seals this server's secrets; the backup carries its key so the
+	// sealed values in the database copy can be opened on restore.
+	Box *secret.Box
 	// AfterRestore runs once the restored files and data are in place: it
 	// brings the generated parts of squid.conf in line (account limits depend
 	// on today's usage) and reloads squid.
@@ -215,6 +223,9 @@ func (s *Service) write(w io.Writer, kind string, now time.Time) error {
 		return err
 	}
 	members := []member{{nameDB, dbData}}
+	if s.Box != nil {
+		members = append(members, member{nameKey, s.Box.Key()})
+	}
 
 	conf, err := os.ReadFile(s.paths.SquidConf)
 	if err != nil {

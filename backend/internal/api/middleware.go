@@ -153,6 +153,25 @@ func RequirePasswordChange(allowedPaths ...string) gin.HandlerFunc {
 	}
 }
 
+// RequireTwoFactorEnrollment stops an administrator who must set up two-factor
+// login (the panel requires it) from doing anything else until they have.
+func RequireTwoFactorEnrollment(allowedPaths ...string) gin.HandlerFunc {
+	allowed := map[string]bool{}
+	for _, p := range allowedPaths {
+		allowed[p] = true
+	}
+	return func(c *gin.Context) {
+		if CurrentUser(c).MustEnrollTwoFactor && !allowed[c.FullPath()] {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+				"error": "two-factor login is required for administrators: set it up before continuing",
+				"code":  "two_factor_required",
+			})
+			return
+		}
+		c.Next()
+	}
+}
+
 // RequireRole allows only users holding at least the given role.
 func RequireRole(min auth.Role) gin.HandlerFunc {
 	return func(c *gin.Context) {

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"squidadmin/backend/internal/db"
+	"squidadmin/backend/internal/secret"
 	"squidadmin/backend/internal/squid"
 )
 
@@ -608,4 +609,40 @@ func TestTwoBackupsInTheSameSecond(t *testing.T) {
 		t.Errorf("both listed with their time and kind: %+v", list)
 	}
 	r.open(b.Name) // and readable
+}
+
+// A backup restored on another server (another key file) keeps two-factor
+// logins working: the key travels in the backup and the secrets are sealed
+// again with the restoring server's key.
+func TestRestoreOnAnotherServerResealsSecrets(t *testing.T) {
+	r := newRig(t)
+	keyA, _ := secret.LoadOrCreate(filepath.Join(t.TempDir(), "a.key"))
+	keyB, _ := secret.LoadOrCreate(filepath.Join(t.TempDir(), "b.key"))
+	r.s.Box = keyA
+	sealed, _ := keyA.Seal("JBSWY3DPEHPK3PXP")
+	r.exec(`UPDATE users SET totp_secret = ?, totp_enabled = 1`, sealed)
+	b := r.create(KindManual)
+
+	r.s.Box = keyB // "the other server"
+	if _, err := r.s.Restore(r.open(b.Name), Options{PanelAccounts: true}); err != nil {
+		t.Fatal(err)
+	}
+	var v string
+	r.conn.QueryRow(`SELECT totp_secret FROM users`).Scan(&v)
+	if got, err := keyB.Open(v); err != nil || got != "JBSWY3DPEHPK3PXP" {
+		t.Fatalf("the restoring server must open it with its own key: %q %v", got, err)
+	}
+	if _, err := keyA.Open(v); err == nil {
+		t.Error("re-sealed, not copied")
+	}
+}
+
+func TestBackupCarriesTheKey(t *testing.T) {
+	r := newRig(t)
+	k, _ := secret.LoadOrCreate(filepath.Join(t.TempDir(), "k"))
+	r.s.Box = k
+	a := r.open(r.create(KindManual).Name)
+	if !bytes.Equal(a.files[nameKey], k.Key()) {
+		t.Error("the key must be in the backup")
+	}
 }

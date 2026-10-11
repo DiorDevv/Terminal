@@ -25,6 +25,7 @@ import PanelUsers from "./pages/PanelUsers";
 import Restrictions from "./pages/Restrictions";
 import Settings from "./pages/Settings";
 import Stats from "./pages/Stats";
+import TwoFactorSetup from "./pages/TwoFactorSetup";
 import SystemCheck from "./pages/SystemCheck";
 import SquidSettings from "./pages/SquidSettings";
 import Users from "./pages/Users";
@@ -72,6 +73,14 @@ export default function App() {
           <BrowserRouter>
             <Routes>
               <Route path="/login" element={<Login />} />
+              <Route
+                path="/two-factor"
+                element={
+                  <RequireAuth>
+                    <TwoFactorSetup />
+                  </RequireAuth>
+                }
+              />
               <Route
                 path="/change-password"
                 element={
