@@ -86,6 +86,9 @@ http_access deny to_localhost
 http_access deny all
 CONF
   fi
+  # The file as first written: the scenario puts it back to play a package
+  # upgrade that installs the maintainer's squid.conf.
+  [[ -f $PG/etc/squid.conf.stock ]] || cp "$CONF" "$PG/etc/squid.conf.stock"
 
   # The panel runs "squid -k ..." without a config path; this wrapper points it at
   # the playground's file. A later -f (the panel's own -k parse -f <temp file>) wins.
@@ -125,6 +128,7 @@ start_panel() {
       SQUID_BLOCKLIST_DIR="$PG/lists" \
       SQUID_MANAGER_URL="http://127.0.0.1:$SQUID_PORT/squid-internal-mgr/info" \
       SQUID_AUTH_CREDENTIALS_TTL="${PLAYGROUND_AUTH_TTL:-10 seconds}" \
+      REAPPLY_CHECK_SECONDS="${PLAYGROUND_REAPPLY_SECONDS:-3}" \
       FRONTEND_ORIGIN="http://localhost:$PANEL_PORT" \
       ADMIN_USERNAME=admin ADMIN_PASSWORD="$(cat "$INIT_PW_FILE")" \
       setsid nohup "$PANEL_BIN" > "$PANEL_DIR/panel.log" 2>&1 &

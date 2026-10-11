@@ -63,6 +63,11 @@ type Config struct {
 	// PolicyCheckSeconds is how often account expiry and daily quotas are
 	// re-evaluated (a quota is enforced at most this long after it is reached).
 	PolicyCheckSeconds int
+	// AutoReapply puts the panel's configuration back when squid.conf was
+	// replaced wholesale (a package upgrade installing the maintainer's
+	// version); ReapplyCheckSeconds is how often that is looked for.
+	AutoReapply         bool
+	ReapplyCheckSeconds int
 
 	SquidService string
 	SystemctlBin string
@@ -127,6 +132,8 @@ func Load() Config {
 		MonitorDiskPaths:       os.Getenv("MONITOR_DISK_PATHS"),
 		AlertAllowLoopback:     envBool("ALERT_ALLOW_LOOPBACK", false),
 		PolicyCheckSeconds:     envInt("POLICY_CHECK_SECONDS", 30),
+		AutoReapply:            envBool("SQUID_AUTO_REAPPLY", true),
+		ReapplyCheckSeconds:    envInt("REAPPLY_CHECK_SECONDS", 15),
 		SquidService:           envOr("SQUID_SERVICE", "squid"),
 		SystemctlBin:           envOr("SYSTEMCTL_BIN", "systemctl"),
 		SquidManager:           envOr("SQUID_MANAGER", "auto"),

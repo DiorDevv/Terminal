@@ -55,7 +55,7 @@ interface AlertEvent {
   id: number;
   time: number;
   key: string;
-  kind: "firing" | "reminder" | "resolved" | "test";
+  kind: "firing" | "reminder" | "resolved" | "test" | "notice";
   message: string;
   delivery: string;
 }
@@ -72,6 +72,7 @@ const kindStyle: Record<AlertEvent["kind"], { label: string; cls: string }> = {
   reminder: { label: "Eslatma", cls: "bg-amber-500/15 text-amber-300" },
   resolved: { label: "Hal bo'ldi", cls: "bg-emerald-500/15 text-emerald-300" },
   test: { label: "Sinov", cls: "bg-white/[0.08] text-neutral-300" },
+  notice: { label: "Xabar", cls: "bg-sky-500/15 text-sky-300" },
 };
 
 function toForm(c: ConfigView): Form {

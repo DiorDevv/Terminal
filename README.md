@@ -11,7 +11,7 @@ boshqarmaydi (bir nechta serverni boshqarish hozircha yo'q).
 
 | Bo'lim | Nima qiladi |
 |---|---|
-| **Xavfsiz o'zgartirish** | Har o'zgarish `squid -k parse` bilan tekshiriladi, reload'dan keyin Squid o'lsa config avtomatik qaytariladi, har versiya tarixda saqlanadi; panel tashqarisidagi o'zgarish aniqlanadi (qabul qilish yoki qaytarish mumkin) |
+| **Xavfsiz o'zgartirish** | Har o'zgarish `squid -k parse` bilan tekshiriladi, reload'dan keyin Squid o'lsa config avtomatik qaytariladi, har versiya tarixda saqlanadi; panel tashqarisidagi o'zgarish aniqlanadi (qabul qilish yoki qaytarish mumkin). `apt upgrade` `squid.conf`ni paketning yangi nusxasi bilan almashtirsa, panel buni bir necha soniyada sezadi va o'z sozlamalarini (proxy login, LAN, qoidalar, cheklovlar, sozlamalar) **o'zi qayta qo'llaydi**, ogohlantirish yuboradi |
 | **Squid sozlamalari** | Portlar, kesh, timeout, DNS, yuqori proksi va boshqalar formalar bilan; joriy qiymatlar `squid.conf`dan o'qiladi |
 | **Kirish qoidalari** | ACL'lar, tartiblangan qoidalar, shablonlar (oq ro'yxat, kalit so'z, foydalanuvchiga bog'liq), tashqi blocklist manbalari; **siyosat ko'rinishi** va so'rov **sinovchisi** ("nega bu so'rov o'tdi/bloklandi?") |
 | **Proxy foydalanuvchilari** | Qo'shish, o'chirmasdan to'xtatish, amal qilish muddati, kunlik hajm kvotasi, guruhlar, CSV import/eksport |
@@ -118,6 +118,7 @@ Panel `X-Forwarded-For`ga faqat `TRUSTED_PROXIES` (odatda `127.0.0.1`) dan ishon
 | `SQUID_MANAGER_URL` | `http://127.0.0.1:3128/squid-internal-mgr/info` | Jonli Squid ma'lumotlari |
 | `STATS_RETENTION_DAYS` | `90` | Statistika saqlanadigan muddat |
 | `ALERT_CHECK_SECONDS` / `POLICY_CHECK_SECONDS` | `60` / `30` | Ogohlantirish va muddat/kvota tekshiruvi oralig'i |
+| `SQUID_AUTO_REAPPLY` / `REAPPLY_CHECK_SECONDS` | `true` / `15` | `squid.conf` butunlay almashtirilsa (paket yangilanishi), panel sozlamalarini avtomatik qayta qo'llash va tekshiruv oralig'i |
 | `MONITOR_DISK_PATHS` | log va DB papkasi | Diski kuzatiladigan yo'llar |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | `admin` / tasodifiy | Birinchi admin (parol berilmasa, bir marta chop etiladi) |
 
@@ -142,6 +143,15 @@ Tiklash: fayllarni joyiga qo'yib, `sudo systemctl restart squid squidadmin`. Con
 git pull && sudo ./deploy/install.sh      # sozlamalar va ma'lumotlar saqlanib qoladi
 sudo ./deploy/install.sh --uninstall      # xizmatni, sudoers'ni, foydalanuvchini olib tashlaydi (ma'lumotlar qoladi)
 ```
+
+**Squid paketini yangilash.** `apt upgrade` paytida `squid.conf` haqida so'ralsa, odatiy javob
+(o'zingizdagi versiyani qoldirish, `N`) xavfsiz. Paket versiyasini o'rnatsangiz (`Y`), Squid qisqa vaqt
+panel sozlamalarisiz ishlaydi (LAN'dagi foydalanuvchilar kira olmaydi), panel esa 15 soniya ichida
+o'z sozlamalarini qayta qo'llaydi va ogohlantirish yuboradi. Panel buni qanday aniqlaydi: fayldagi
+panelning barcha belgilari (`# --- squidadmin ...` bloklari) birdaniga yo'qolgan bo'lsa, fayl almashtirilgan
+deb hisoblanadi. Qo'lda tahrir qilingan fayl, Config tarixidan tiklangan versiya yoki "qabul qilingan"
+tashqi o'zgarish qayta yozilmaydi. Panel tiklay olmaydigan narsa: config muharririda qo'lda yozilgan
+qatorlar (ularni Config tarixidan qaytaring).
 
 ## Muammolarni hal qilish
 

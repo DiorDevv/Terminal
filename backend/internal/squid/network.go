@@ -12,13 +12,16 @@ func (m *Manager) IsLANAllowed() (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	return lanAllowedIn(content), nil
+}
 
+func lanAllowedIn(content string) bool {
 	for _, line := range strings.Split(content, "\n") {
 		if strings.TrimSpace(line) == lanAccessDirective {
-			return true, nil
+			return true
 		}
 	}
-	return false, nil
+	return false
 }
 
 // SetLANAllowed enables or disables LAN access by commenting/uncommenting
@@ -32,31 +35,36 @@ func (m *Manager) SetLANAllowed(allowed bool) error {
 	}
 
 	return m.Update(comment, func(content string) (string, error) {
-		lines := strings.Split(content, "\n")
-		found := false
-
-		for i, line := range lines {
-			trimmed := strings.TrimSpace(line)
-			if trimmed == lanAccessDirective {
-				found = true
-				if !allowed {
-					lines[i] = "# " + lanAccessDirective
-				}
-			} else if trimmed == "# "+lanAccessDirective || trimmed == "#"+lanAccessDirective {
-				found = true
-				if allowed {
-					lines[i] = lanAccessDirective
-				}
-			}
-		}
-
-		if !found {
-			if !allowed {
-				return content, nil // nothing to do, already effectively disabled
-			}
-			lines = insertAt(lines, beforeFinalDenyAll(lines), []string{lanAccessDirective})
-		}
-
-		return strings.Join(lines, "\n"), nil
+		return setLANIn(content, allowed), nil
 	})
+}
+
+// setLANIn is SetLANAllowed as a pure edit of the config text.
+func setLANIn(content string, allowed bool) string {
+	lines := strings.Split(content, "\n")
+	found := false
+
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == lanAccessDirective {
+			found = true
+			if !allowed {
+				lines[i] = "# " + lanAccessDirective
+			}
+		} else if trimmed == "# "+lanAccessDirective || trimmed == "#"+lanAccessDirective {
+			found = true
+			if allowed {
+				lines[i] = lanAccessDirective
+			}
+		}
+	}
+
+	if !found {
+		if !allowed {
+			return content // nothing to do, already effectively disabled
+		}
+		lines = insertAt(lines, beforeFinalDenyAll(lines), []string{lanAccessDirective})
+	}
+
+	return strings.Join(lines, "\n")
 }

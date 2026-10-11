@@ -133,7 +133,7 @@ func parsePolicyInto(p *Policy, content string, env PolicyEnv, depth int, top bo
 			block = "rule"
 		case trimmed == userPolicyBlockStart:
 			block = "user_policy"
-		case trimmed == "# --- squidadmin: proxy authentication ---":
+		case trimmed == authBlockMarker:
 			block = "proxy_auth"
 		case strings.HasPrefix(trimmed, managedBlockPrefix) && !strings.HasPrefix(trimmed, managedBlockEndPrefix):
 			block = "other"

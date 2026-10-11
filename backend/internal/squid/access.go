@@ -520,13 +520,23 @@ func (m *AccessManager) ReorderRules(ids []int64) error {
 // Regenerate rebuilds the managed access-rule block from the database. Only
 // ACLs used by an enabled rule are written.
 func (m *AccessManager) Regenerate() error {
-	rules, err := m.rawRules(true)
+	edit, err := m.render()
 	if err != nil {
 		return err
 	}
+	return m.confMgr.Update("access rules regenerated", edit)
+}
+
+// render reads the rules from the database and returns the edit that puts
+// them into a config text.
+func (m *AccessManager) render() (func(string) (string, error), error) {
+	rules, err := m.rawRules(true)
+	if err != nil {
+		return nil, err
+	}
 	acls, err := m.aclMap()
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	var aclLines, ruleLines []string
@@ -561,7 +571,7 @@ func (m *AccessManager) Regenerate() error {
 		ruleLines = append(ruleLines, fmt.Sprintf("http_access %s %s", r.Action, strings.Join(terms, " ")))
 	}
 
-	return m.confMgr.Update("access rules regenerated", func(content string) (string, error) {
+	return func(content string) (string, error) {
 		lines := stripManagedBlock(strings.Split(content, "\n"), accessBlockStart, accessBlockEnd)
 		if len(ruleLines) == 0 {
 			return strings.Join(lines, "\n"), nil
@@ -585,7 +595,7 @@ func (m *AccessManager) Regenerate() error {
 
 		lines = insertAt(lines, policyAnchor(lines), block)
 		return strings.Join(lines, "\n"), nil
-	})
+	}, nil
 }
 
 // authParamLines returns the auth_param directives of the configuration.

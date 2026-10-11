@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"log"
 	"math/big"
 	"net"
@@ -70,15 +71,50 @@ func main() {
 	}
 
 	blacklistMgr := squid.NewBlacklistManager(cfg.BlacklistPath, cfg.BlacklistACL, squidMgr)
-	if err := blacklistMgr.EnsureDirectives(); err != nil {
-		log.Printf("warning: could not ensure blacklist directives in squid.conf: %v", err)
-	}
-
 	userMgr := squid.NewUserManager(cfg.PasswdPath, cfg.AuthACL, cfg.BasicAuthHelper, cfg.HtpasswdBin, squidMgr)
 	if !squid.ValidCredentialsTTL(cfg.AuthCredentialsTTL) {
 		log.Printf("warning: SQUID_AUTH_CREDENTIALS_TTL=%q is not a valid time (e.g. \"1 minute\"); using %q", cfg.AuthCredentialsTTL, squid.DefaultCredentialsTTL)
 	}
 	userMgr.CredentialsTTL = cfg.AuthCredentialsTTL
+	restrictionMgr := squid.NewRestrictionManager(conn, squidMgr)
+	groupMgr := squid.NewGroupManager(conn)
+	accessMgr := squid.NewAccessManager(conn, squidMgr, cfg.BlocklistDir)
+	blocklists := squid.NewBlocklistService(conn, squidMgr, accessMgr, cfg.BlocklistDir, cfg.BlocklistAllowLoopback)
+
+	// Statistics from access.log and alerting.
+	logDir := cfg.SquidLogDir
+	if logDir == "" {
+		logDir = filepath.Dir(cfg.SquidAccessLog)
+	}
+	disks := splitList(cfg.MonitorDiskPaths)
+	if len(disks) == 0 {
+		disks = []string{logDir, filepath.Dir(cfg.DBPath)}
+	}
+	ingestor := monitor.NewIngestor(conn, cfg.SquidAccessLog)
+	statsStore := monitor.NewStore(conn)
+	alerts := monitor.NewAlerts(conn, &liveProbe{mgr: squidMgr, ingest: ingestor, disks: disks}, cfg.AlertAllowLoopback)
+
+	// Account settings, user groups and limits.
+	userPolicy := squid.NewUserPolicy(conn, squidMgr, userMgr, statsStore.UserBytesSince)
+
+	// A package upgrade that installs the maintainer's squid.conf wipes out
+	// everything the panel configured. Put it back before anything else
+	// touches the file, and keep watching for it while running.
+	reapplier := &squid.Reapplier{
+		Conf: squidMgr, Blacklist: blacklistMgr, Users: userMgr,
+		Restrictions: restrictionMgr, Access: accessMgr, Policy: userPolicy,
+		Notify: func(rep squid.ReapplyReport, err error) { reportReapply(auditStore, alerts, rep, err) },
+	}
+	if cfg.AutoReapply {
+		if _, err := reapplier.CheckAndReapply(); err != nil {
+			log.Printf("warning: could not re-apply the panel configuration: %v", err)
+		}
+	}
+
+	if err := blacklistMgr.EnsureDirectives(); err != nil {
+		log.Printf("warning: could not ensure blacklist directives in squid.conf: %v", err)
+	}
+
 	// Earlier versions let squid remember a login for 2 hours, so a deleted account kept
 	// working that long. Shorten it once; a value set by hand is left alone.
 	if changed, err := userMgr.MigrateAuthDirectives(); err != nil {
@@ -89,10 +125,6 @@ func main() {
 			log.Printf("warning: reload after updating the login cache time failed: %v", err)
 		}
 	}
-	restrictionMgr := squid.NewRestrictionManager(conn, squidMgr)
-	groupMgr := squid.NewGroupManager(conn)
-	accessMgr := squid.NewAccessManager(conn, squidMgr, cfg.BlocklistDir)
-	blocklists := squid.NewBlocklistService(conn, squidMgr, accessMgr, cfg.BlocklistDir, cfg.BlocklistAllowLoopback)
 
 	// Rewrites the managed time-restriction block from the DB. This also
 	// migrates blocks written by older versions (which sat after the allow
@@ -115,27 +147,16 @@ func main() {
 		blocklists.Run(context.Background(), 10*time.Minute)
 	}()
 
-	// Statistics from access.log and alerting.
-	logDir := cfg.SquidLogDir
-	if logDir == "" {
-		logDir = filepath.Dir(cfg.SquidAccessLog)
-	}
-	disks := splitList(cfg.MonitorDiskPaths)
-	if len(disks) == 0 {
-		disks = []string{logDir, filepath.Dir(cfg.DBPath)}
-	}
-	ingestor := monitor.NewIngestor(conn, cfg.SquidAccessLog)
-	statsStore := monitor.NewStore(conn)
-	alerts := monitor.NewAlerts(conn, &liveProbe{mgr: squidMgr, ingest: ingestor, disks: disks}, cfg.AlertAllowLoopback)
 	stopMonitor := make(chan struct{})
 	defer close(stopMonitor)
 	go ingestor.Run(stopMonitor, 5*time.Second, time.Duration(cfg.StatsRetentionDays)*24*time.Hour)
 	go alerts.Run(stopMonitor, time.Duration(cfg.AlertCheckSeconds)*time.Second)
+	if cfg.AutoReapply {
+		go reapplier.Run(stopMonitor, time.Duration(cfg.ReapplyCheckSeconds)*time.Second)
+	}
 
-	// Account settings, user groups and limits. Expiry and daily quotas are
-	// re-evaluated on a timer; squid is reloaded only when the set of blocked
-	// accounts (or a limit) actually changed.
-	userPolicy := squid.NewUserPolicy(conn, squidMgr, userMgr, statsStore.UserBytesSince)
+	// Expiry and daily quotas are re-evaluated on a timer; squid is reloaded
+	// only when the set of blocked accounts (or a limit) actually changed.
 	if changed, err := userPolicy.Sync(); err != nil {
 		log.Printf("warning: could not refresh user policy in squid.conf: %v", err)
 	} else if changed {
@@ -293,6 +314,38 @@ func splitList(s string) []string {
 		}
 	}
 	return out
+}
+
+// reportReapply tells the administrator that squid.conf had been replaced and
+// what the panel did about it: in the log, the audit log and as an alert.
+func reportReapply(store *audit.Store, alerts *monitor.Alerts, rep squid.ReapplyReport, err error) {
+	entry := audit.Entry{Username: "system", Action: "squid.conf re-applied", Status: http.StatusOK,
+		Target: fmt.Sprintf("version #%d", rep.FromVersion)}
+	var subject, body string
+	switch {
+	case err != nil:
+		log.Printf("squid.conf was replaced outside the panel; re-applying the panel configuration failed: %v", err)
+		entry.Status, entry.Detail = http.StatusInternalServerError, err.Error()
+		subject = "🔴 squid.conf almashtirildi, panel sozlamalari tiklanmadi"
+		body = "squid.conf panel tashqarisida almashtirildi (masalan, paket yangilanishi). " +
+			"Panel sozlamalarini qayta qo'llab bo'lmadi: " + err.Error() +
+			"\nPanelda: Config tarixi → oxirgi versiyani tiklang."
+	default:
+		log.Print(rep.Summary())
+		entry.Detail = strings.Join(rep.Restored, ", ")
+		subject = "🟠 squid.conf almashtirildi, panel sozlamalari tiklandi"
+		body = "squid.conf panel tashqarisida almashtirildi (masalan, paket yangilanishi). " +
+			"Panel o'z sozlamalarini qayta qo'lladi: " + strings.Join(rep.Restored, ", ") + "."
+		if len(rep.Skipped) > 0 {
+			entry.Detail += "; skipped: " + strings.Join(rep.Skipped, "; ")
+			body += "\nTiklanmadi: " + strings.Join(rep.Skipped, "; ")
+		}
+		if rep.Restarted {
+			body += "\nSquid qayta ishga tushirildi."
+		}
+	}
+	store.Record(entry)
+	alerts.Notice("config_reapplied", subject, body)
 }
 
 func pruneAuditLog(store *audit.Store) {

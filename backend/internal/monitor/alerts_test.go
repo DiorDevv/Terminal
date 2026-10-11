@@ -368,6 +368,33 @@ func TestTestSendReportsEachChannel(t *testing.T) {
 	}
 }
 
+func TestNoticeIsSentAndRecordedWithoutAnyConditionSwitchedOn(t *testing.T) {
+	r := newAlertRig(t) // default config: no condition needs to be on
+	ev := r.a.Notice("config_reapplied", "Sozlamalar tiklandi", "squid.conf almashtirildi")
+	if len(r.out.sent) != 1 || r.out.sent[0].Kind != "notice" || r.out.sent[0].Key != "config_reapplied" {
+		t.Fatalf("sent: %+v", r.out.sent)
+	}
+	if !strings.Contains(r.out.sent[0].Body, "squid.conf almashtirildi") || !strings.Contains(r.out.sent[0].Body, "Server:") {
+		t.Errorf("body: %q", r.out.sent[0].Body)
+	}
+	events, _ := r.a.Events(5)
+	if len(events) != 1 || events[0].ID != ev.ID || events[0].Kind != "notice" || events[0].Delivery != "sink: yuborildi" {
+		t.Errorf("events: %+v", events)
+	}
+	// A notice is not a condition: nothing stays "firing".
+	st, _ := r.a.Status()
+	for _, c := range st {
+		if c.Firing {
+			t.Errorf("%s must not fire", c.Key)
+		}
+	}
+
+	r.a.build = func(Config) []Notifier { return nil }
+	if ev := r.a.Notice("config_reapplied", "x", "y"); ev.Delivery != "kanal sozlanmagan" {
+		t.Errorf("no channel: still recorded, delivery %q", ev.Delivery)
+	}
+}
+
 // ---------------------------------------------------------------- channels
 
 func TestTelegram(t *testing.T) {

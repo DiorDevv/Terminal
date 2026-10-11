@@ -505,6 +505,20 @@ func (a *Alerts) Check() ([]Event, error) {
 	return events, nil
 }
 
+// Notice sends a one-off message about something that happened (not a
+// condition that comes and goes) to every enabled channel and records it in
+// the alert history. It needs no condition switched on: the event is rare and
+// always worth knowing about.
+func (a *Alerts) Notice(key, subject, body string) Event {
+	cfg, err := a.Config()
+	if err != nil {
+		log.Printf("alerts: %v", err)
+		return a.record(key, "notice", subject+": "+body, "sozlamalar o'qilmadi")
+	}
+	m := Message{Key: key, Kind: "notice", Subject: subject, Body: body + "\nServer: " + a.hostname, Time: a.now()}
+	return a.record(key, "notice", subject+": "+body, a.deliver(cfg, m))
+}
+
 // Test sends a test message to every enabled channel and reports each result.
 func (a *Alerts) Test() (map[string]string, error) {
 	cfg, err := a.Config()

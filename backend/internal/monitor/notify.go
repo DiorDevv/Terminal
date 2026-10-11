@@ -21,7 +21,7 @@ import (
 // Message is one notification.
 type Message struct {
 	Key     string // which condition: squid_down, disk_full, ...
-	Kind    string // firing, reminder, resolved, test
+	Kind    string // firing, reminder, resolved, test, notice
 	Subject string
 	Body    string
 	Time    time.Time

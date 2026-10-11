@@ -47,6 +47,9 @@ const DefaultCredentialsTTL = "1 minute"
 // legacyCredentialsTTLLine is what earlier versions of the panel wrote.
 const legacyCredentialsTTLLine = "auth_param basic credentialsttl 2 hours"
 
+// authBlockMarker opens the panel's proxy-authentication block in squid.conf.
+const authBlockMarker = "# --- squidadmin: proxy authentication ---"
+
 var credentialsTTLPattern = regexp.MustCompile(`^[1-9][0-9]{0,5} (second|seconds|minute|minutes|hour|hours)$`)
 
 // ValidCredentialsTTL reports whether s is a value squid accepts and the panel
@@ -156,10 +159,16 @@ func (u *UserManager) RemoveUser(username string) error {
 // existing "allow localhost" rules keep working unauthenticated). It's
 // idempotent and best-effort, like BlacklistManager.EnsureDirectives.
 func (u *UserManager) EnsureAuthDirectives() error {
-	marker := "# --- squidadmin: proxy authentication ---"
+	return u.confMgr.Update("proxy authentication enabled", u.ensureAuthIn)
+}
 
+// ensureAuthIn is EnsureAuthDirectives as a pure edit of the config text.
+func (u *UserManager) ensureAuthIn(content string) (string, error) {
+	if strings.Contains(content, authBlockMarker) {
+		return content, nil
+	}
 	block := []string{
-		marker,
+		authBlockMarker,
 		fmt.Sprintf("auth_param basic program %s %s", u.HelperPath, u.PasswdPath),
 		"auth_param basic realm Squid Proxy",
 		u.credentialsTTLLine(),
@@ -167,16 +176,9 @@ func (u *UserManager) EnsureAuthDirectives() error {
 		fmt.Sprintf("http_access allow %s", u.ACLName),
 		"# --- end squidadmin ---",
 	}
-
-	return u.confMgr.Update("proxy authentication enabled", func(content string) (string, error) {
-		if strings.Contains(content, marker) {
-			return content, nil
-		}
-
-		lines := strings.Split(content, "\n")
-		lines = insertAt(lines, beforeFinalDenyAll(lines), block)
-		return strings.Join(lines, "\n"), nil
-	})
+	lines := strings.Split(content, "\n")
+	lines = insertAt(lines, beforeFinalDenyAll(lines), block)
+	return strings.Join(lines, "\n"), nil
 }
 
 // MigrateAuthDirectives replaces the credentials cache time earlier versions
@@ -185,14 +187,13 @@ func (u *UserManager) EnsureAuthDirectives() error {
 // nothing is added when proxy authentication was never enabled. It reports
 // whether squid.conf changed, so the caller can reload.
 func (u *UserManager) MigrateAuthDirectives() (changed bool, err error) {
-	const marker = "# --- squidadmin: proxy authentication ---"
 	err = u.confMgr.Update("proxy authentication: credentials cache 2 hours -> "+u.credentialsTTLLine()[len("auth_param basic credentialsttl "):],
 		func(content string) (string, error) {
 			lines := strings.Split(content, "\n")
 			in := false
 			for i, l := range lines {
 				switch t := strings.TrimSpace(l); {
-				case t == marker:
+				case t == authBlockMarker:
 					in = true
 				case strings.HasPrefix(t, "# --- end squidadmin"):
 					in = false

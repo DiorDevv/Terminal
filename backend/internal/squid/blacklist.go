@@ -148,26 +148,29 @@ func (b *BlacklistManager) RemoveDomain(input string) error {
 // permission) are returned so the caller can log and continue rather than
 // crash startup.
 func (b *BlacklistManager) EnsureDirectives() error {
+	return b.confMgr.Update("blacklist directives added", b.ensureDirectivesIn)
+}
+
+// ensureDirectivesIn is EnsureDirectives as a pure edit of the config text.
+func (b *BlacklistManager) ensureDirectivesIn(content string) (string, error) {
 	aclLine := fmt.Sprintf(`acl %s dstdomain "%s"`, b.ACLName, b.Path)
 	denyLine := fmt.Sprintf("http_access deny %s", b.ACLName)
 
-	return b.confMgr.Update("blacklist directives added", func(content string) (string, error) {
-		hasACL := strings.Contains(content, aclLine)
-		hasDeny := strings.Contains(content, denyLine)
-		if hasACL && hasDeny {
-			return content, nil
-		}
+	hasACL := strings.Contains(content, aclLine)
+	hasDeny := strings.Contains(content, denyLine)
+	if hasACL && hasDeny {
+		return content, nil
+	}
 
-		var block []string
-		if !hasACL {
-			block = append(block, aclLine)
-		}
-		if !hasDeny {
-			block = append(block, denyLine)
-		}
+	var block []string
+	if !hasACL {
+		block = append(block, aclLine)
+	}
+	if !hasDeny {
+		block = append(block, denyLine)
+	}
 
-		lines := strings.Split(content, "\n")
-		lines = insertAt(lines, denyStageAnchor(lines), block)
-		return strings.Join(lines, "\n"), nil
-	})
+	lines := strings.Split(content, "\n")
+	lines = insertAt(lines, denyStageAnchor(lines), block)
+	return strings.Join(lines, "\n"), nil
 }

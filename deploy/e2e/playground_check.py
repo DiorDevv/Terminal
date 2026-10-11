@@ -32,6 +32,8 @@ ALICE, ALICE_PW, ALICE_PW2 = "pg_alice", "alicepass-1", "alicepass-2"
 # playground, 1 minute by default); a deleted account or an old password keeps working
 # that long, so those checks wait for it.
 REVOKE_WAIT = 45
+REAPPLY_CACHE_MEM = "48 MB"       # a setting the package-upgrade check makes and expects back
+STOCK = os.path.join(PG_DIR, "etc", "squid.conf.stock")
 fails, skipped = [], []
 
 
@@ -102,6 +104,9 @@ if s != 200:
 def cleanup():
     admin.call("DELETE", f"/squid/blacklist/{SITE_BLOCKED}")
     admin.call("DELETE", f"/squid/users/{ALICE}")
+    s, r = admin.call("GET", "/squid/settings")
+    if s == 200 and any(v["key"] == "cache_mem" and v["source"] == "panel" and v["values"] == [REAPPLY_CACHE_MEM] for v in r.get("settings", [])):
+        admin.call("PUT", "/squid/settings", {"reset": ["cache_mem"]})
 
 
 class Origin(http.server.BaseHTTPRequestHandler):
@@ -196,6 +201,49 @@ else:
     s, r = admin.call("GET", "/system/check")
     ttl_check = [c for c in r.get("checks", []) if c["id"] == "auth_cache_ttl"]
     check("the panel's system check agrees the login cache is short", s == 200 and ttl_check and ttl_check[0]["status"] == "ok", str(ttl_check))
+
+# ------------------------------------------- a package upgrade replaces squid.conf
+print("== a package upgrade replaces squid.conf")
+if not LAN_IP:
+    skip("re-applying after squid.conf was replaced", "this machine has no LAN address (hostname -I is empty)")
+elif not os.path.exists(STOCK):
+    skip("re-applying after squid.conf was replaced", "no etc/squid.conf.stock: playground made by an older script (scripts/playground.sh reset)")
+else:
+    lan = lambda user=None, pw=None: code(URL, via=LAN_IP, user=user, password=pw)
+    s, r = admin.call("POST", "/squid/users", {"username": ALICE, "password": ALICE_PW})
+    check("setup: a proxy user", s == 200, str(r))
+    s, r = admin.call("PUT", "/squid/settings", {"values": {"cache_mem": [REAPPLY_CACHE_MEM]}})
+    check("setup: a setting changed through the panel", s == 200 and r.get("reloaded") is True, str(r))
+    check("setup: she gets through", wait_for(lambda: lan(ALICE, ALICE_PW) == 200), str(lan(ALICE, ALICE_PW)))
+    configured = conf()
+
+    # What apt does when the maintainer's version is chosen: new file, squid restarted.
+    open(CONF, "w").write(open(STOCK).read())
+    sh(f"{os.path.join(PG_DIR, 'etc', 'squid-playground')} -k reconfigure")
+    lost = wait_for(lambda: lan(ALICE, ALICE_PW) != 200, 10, 0.2)
+    if lost:
+        check("right after the replacement her login no longer works (the panel's config is gone)", True)
+    else:
+        skip("seeing the outage", "the panel re-applied before the proxy could be asked")
+
+    check("within seconds the panel puts its configuration back and she gets through again",
+          wait_for(lambda: lan(ALICE, ALICE_PW) == 200, 30, 0.5), str(lan(ALICE, ALICE_PW)))
+    check("squid.conf is exactly what the panel had configured", conf() == configured)
+    s, r = admin.call("GET", "/squid/history")
+    comments = [v["comment"] for v in (r if isinstance(r, list) else r.get("versions", []))][:2]
+    check("the history shows the replaced file and the re-apply", len(comments) == 2
+          and comments[0].startswith("panel configuration re-applied") and comments[1].startswith("changed outside the panel"), str(comments))
+    # The report goes out once Squid has been seen to stay up with the new config.
+    def notices():
+        s, r = admin.call("GET", "/monitor/alerts")
+        return [e for e in r.get("events", []) if e["key"] == "config_reapplied" and e["kind"] == "notice"]
+    check("an alert tells the administrator what happened", wait_for(lambda: notices(), 15, 0.5), str(notices()[:1]))
+    def audited():
+        s, r = admin.call("GET", "/audit")
+        return any(e.get("action") == "squid.conf re-applied" and e.get("username") == "system" for e in r.get("entries", []))
+    check("the audit log records it", wait_for(audited, 15, 0.5))
+    s, r = admin.call("GET", "/squid/drift")
+    check("afterwards the panel reports no drift", s == 200 and r.get("detected") is False, str(r))
 
 print()
 if fails:

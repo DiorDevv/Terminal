@@ -448,17 +448,32 @@ func (p *UserPolicy) Blocked() ([]string, error) {
 }
 
 func (p *UserPolicy) syncLocked() (bool, error) {
-	blocked, err := p.Blocked()
+	edit, err := p.render()
 	if err != nil {
 		return false, err
+	}
+	changed := false
+	err = p.conf.Update("user policy regenerated", func(content string) (string, error) {
+		next, err := edit(content)
+		changed = err == nil && next != content
+		return next, err
+	})
+	return changed, err
+}
+
+// render works out the blocked accounts and limits and returns the edit that
+// puts them into a config text. The caller must hold p.mu.
+func (p *UserPolicy) render() (func(string) (string, error), error) {
+	blocked, err := p.Blocked()
+	if err != nil {
+		return nil, err
 	}
 	limits, err := p.limitLines()
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 
-	changed := false
-	err = p.conf.Update("user policy regenerated", func(content string) (string, error) {
+	return func(content string) (string, error) {
 		lines := strings.Split(content, "\n")
 		lines = stripManagedBlock(lines, userPolicyBlockStart, userPolicyBlockEnd)
 		lines = stripManagedBlock(lines, limitsBlockStart, limitsBlockEnd)
@@ -498,11 +513,8 @@ func (p *UserPolicy) syncLocked() (bool, error) {
 			lines = appendBlock(lines, block)
 		}
 
-		next := strings.Join(lines, "\n")
-		changed = next != content
-		return next, nil
-	})
-	return changed, err
+		return strings.Join(lines, "\n"), nil
+	}, nil
 }
 
 // appendBlock adds block at the end of the file. The limit directives are

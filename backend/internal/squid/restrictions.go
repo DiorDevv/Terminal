@@ -162,9 +162,19 @@ const (
 // at the first matching rule, so a deny placed after "allow localhost" or
 // "allow <authenticated users>" would never fire for those clients.
 func (m *RestrictionManager) Regenerate() error {
-	restrictions, err := m.List()
+	edit, err := m.render()
 	if err != nil {
 		return err
+	}
+	return m.confMgr.Update("time restrictions regenerated", edit)
+}
+
+// render reads the restrictions from the database and returns the edit that
+// puts them into a config text.
+func (m *RestrictionManager) render() (func(string) (string, error), error) {
+	restrictions, err := m.List()
+	if err != nil {
+		return nil, err
 	}
 
 	groups := NewGroupManager(m.db)
@@ -194,14 +204,14 @@ func (m *RestrictionManager) Regenerate() error {
 	}
 	block = append(block, restrictionBlockEnd)
 
-	return m.confMgr.Update("time restrictions regenerated", func(content string) (string, error) {
+	return func(content string) (string, error) {
 		lines := stripManagedBlock(strings.Split(content, "\n"), restrictionBlockStart, restrictionBlockEnd)
 
 		if len(restrictions) > 0 {
 			lines = insertAt(lines, denyStageAnchor(lines), block)
 		}
 		return strings.Join(lines, "\n"), nil
-	})
+	}, nil
 }
 
 // stripManagedBlock removes a previously inserted [start, end] marker block
