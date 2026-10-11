@@ -175,7 +175,7 @@ func checkDB(path string) error {
 var (
 	configTables = []string{
 		"ip_groups", "time_restrictions", "acl_objects", "access_rules", "blocklist_sources",
-		"alert_config", "proxy_users", "user_groups", "user_group_members", "limit_rules",
+		"alert_config", "proxy_users", "user_groups", "user_group_members", "limit_rules", "client_config",
 	}
 	accountTables = []string{"users"}
 	statsTables   = []string{"stats_hourly", "denied_log"}

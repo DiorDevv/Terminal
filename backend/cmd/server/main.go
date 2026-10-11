@@ -251,6 +251,7 @@ func main() {
 			TLS:           certs,
 		}),
 		BackupHandler:  handlers.NewBackupHandler(backups, cfg.AutoBackupHours),
+		ClientsHandler: handlers.NewClientsHandler(squid.NewClientStore(conn), squidMgr, squid.NewPolicyEnv(cfg.BlacklistACL), squid.LocalIfaces),
 		MonitorHandler: handlers.NewMonitorHandler(statsStore, ingestor, alerts, squidMgr, logDir, cfg.SquidManagerURL, disks),
 		Web:            web.Handler(),
 		AllowedOrigins: origins,
@@ -276,7 +277,16 @@ func main() {
 	serveLn := ln
 	// With HTTPS, a browser that asks for http:// on the same port is sent to
 	// https:// rather than shown garbage.
-	redirect := &http.Server{Handler: tlsserve.Redirect(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 5 * time.Second}
+	// The PAC file stays reachable over plain HTTP: devices fetch it before
+	// they could trust the panel's certificate.
+	toHTTPS := tlsserve.Redirect()
+	redirect := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/proxy.pac" || r.URL.Path == "/wpad.dat" {
+			router.ServeHTTP(w, r)
+			return
+		}
+		toHTTPS.ServeHTTP(w, r)
+	}), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 5 * time.Second}
 	if certs != nil {
 		tlsLn, plainLn := tlsserve.Split(ln, tlsserve.Config(certs.GetCertificate))
 		serveLn = tlsLn

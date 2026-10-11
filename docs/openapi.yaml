@@ -210,6 +210,19 @@ paths:
     post: { summary: "Preview a backup sent with the request (multipart field file, up to 512 MB); same answer as /system/backups/{name}/preview", x-role: admin, responses: { "200": { description: preview }, "422": { description: not a usable backup } } }
   /system/restore:
     post: { summary: "Restore a backup sent with the request (multipart field file; options as JSON in field options); same as /system/backups/{name}/restore", x-role: admin, responses: { "200": { description: "{safety_backup, signed_out, reload_error}" }, "422": { description: not usable here } } }
+  /proxy.pac:
+    servers: [{ url: / }]
+    get: { summary: "Proxy auto-config script for client devices (no login; 404 when switched off). Served over plain HTTP too, without the redirect to HTTPS", x-role: public, responses: { "200": { description: application/x-ns-proxy-autoconfig }, "404": { description: switched off } } }
+  /wpad.dat:
+    servers: [{ url: / }]
+    get: { summary: "The same script under the WPAD name (DHCP option 252, automatic detection)", x-role: public, responses: { "200": { description: application/x-ns-proxy-autoconfig }, "404": { description: switched off } } }
+  /squid/clients:
+    get:
+      summary: How client devices connect, and who may use the proxy
+      description: "Returns `{config, saved, pac, pac_url, wpad_url, overview}`. `config` is the PAC setup `{proxies, bypass_domains, bypass_private, direct_fallback, pac_enabled}` (a default for this server until saved). `overview` evaluates a plain request from a device on each of the server's networks, from the internet and from the server itself with the policy evaluator: `{networks[], internet, localhost, ports, local_net, lan_rule, login}`, each probe `{label, network, server, sample, virtual, decision, rule}`."
+      x-role: viewer
+      responses: { "200": { description: clients } }
+    put: { summary: "Save the PAC setup (body: config). Every client device follows it, hence admin", x-role: admin, responses: { "200": { description: same as GET }, "422": { description: invalid proxies or domains } } }
   /squid/drift:
     get:
       summary: Whether squid.conf was changed outside the panel

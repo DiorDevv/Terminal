@@ -247,6 +247,11 @@ CREATE TABLE IF NOT EXISTS user_group_members (
 
 -- Speed and download-size limits. spec is a JSON document (who it applies to
 -- and the numbers), see squid/limits.go.
+-- How client devices find the proxy (the PAC file): one JSON document.
+CREATE TABLE IF NOT EXISTS client_config (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	config TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS limit_rules (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	name TEXT NOT NULL UNIQUE,

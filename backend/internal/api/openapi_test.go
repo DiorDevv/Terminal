@@ -16,13 +16,6 @@ import (
 // every route is documented, nothing documented is missing, and no operation is
 // more open than the role the document promises.
 
-type spec struct {
-	Paths map[string]map[string]struct {
-		Summary string `yaml:"summary"`
-		Role    string `yaml:"x-role"`
-	} `yaml:"paths"`
-}
-
 type op struct{ method, path, role string }
 
 func loadSpec(t *testing.T) []op {
@@ -31,12 +24,31 @@ func loadSpec(t *testing.T) []op {
 	if err != nil {
 		t.Fatalf("read docs/openapi.yaml: %v", err)
 	}
-	var s spec
-	if err := yaml.Unmarshal(data, &s); err != nil {
+	// Path items are read loosely: besides operations they may carry
+	// `servers: [{url: /}]`, which moves the path out of the /api base (the
+	// PAC file lives at the root, where devices expect it).
+	var raw struct {
+		Paths map[string]map[string]any `yaml:"paths"`
+	}
+	if err := yaml.Unmarshal(data, &raw); err != nil {
 		t.Fatalf("docs/openapi.yaml is not valid YAML: %v", err)
 	}
 	var ops []op
-	for path, methods := range s.Paths {
+	for path, item := range raw.Paths {
+		methods := map[string]struct{ Summary, Role string }{}
+		for k, v := range item {
+			if m, ok := v.(map[string]any); ok {
+				summary, _ := m["summary"].(string)
+				role, _ := m["x-role"].(string)
+				methods[k] = struct{ Summary, Role string }{summary, role}
+			}
+		}
+		base := "/api"
+		if sv, ok := raw.Paths[path]["servers"].([]any); ok && len(sv) > 0 {
+			if m, ok := sv[0].(map[string]any); ok && m["url"] == "/" {
+				base = ""
+			}
+		}
 		for method, o := range methods {
 			method = strings.ToUpper(method)
 			switch method {
@@ -47,7 +59,7 @@ func loadSpec(t *testing.T) []op {
 			if o.Summary == "" {
 				t.Errorf("%s %s has no summary", method, path)
 			}
-			ops = append(ops, op{method, "/api" + braceToColon(path), o.Role})
+			ops = append(ops, op{method, base + braceToColon(path), o.Role})
 		}
 	}
 	sort.Slice(ops, func(i, j int) bool { return ops[i].path+ops[i].method < ops[j].path+ops[j].method })

@@ -3,6 +3,7 @@ package api
 import (
 	"database/sql"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -100,8 +101,13 @@ func newEnv(t *testing.T) *env {
 		BlocklistsHandler: handlers.NewBlocklistsHandler(blocklists, mgr),
 		SystemHandler:     handlers.NewSystemHandler(doctor.Env{Mgr: mgr, DBPath: filepath.Join(dir, "api.db"), AccessLog: filepath.Join(logDir, "access.log"), BindAddr: "127.0.0.1", HtpasswdBin: "true"}),
 		BackupHandler:     handlers.NewBackupHandler(backups, 24),
-		AllowedOrigins:    []string{frontend},
-		TrustedProxies:    []string{"127.0.0.1"},
+		ClientsHandler: handlers.NewClientsHandler(squid.NewClientStore(conn), mgr, squid.PolicyEnv{BlacklistACL: "blocked_sites"}, func() []squid.Iface {
+			_, n, _ := net.ParseCIDR("10.1.2.0/24")
+			n.IP = net.ParseIP("10.1.2.5").To4()
+			return []squid.Iface{{Name: "eth0", Net: n}}
+		}),
+		AllowedOrigins: []string{frontend},
+		TrustedProxies: []string{"127.0.0.1"},
 	})
 	return &env{t: t, router: r, conn: conn, auth: authSvc, confPath: confPath, passwd: passwd, mgr: mgr}
 }

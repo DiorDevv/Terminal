@@ -90,6 +90,8 @@ Panel ishga tushganda Squid **qayta yuklanmaydi**: proxyning ishlashi o'zgarmayd
 - [ ] **Zaxira nusxalar** → "Hozir zaxira olish" → faylni yuklab olib, serverdan tashqarida saqlang.
 - [ ] 8080 portni faqat IT tarmog'iga oching (kompaniya firewall'ida yoki `BIND_ADDR`).
 - [ ] Ogohlantirishlar (Telegram yoki e-pochta) sozlangan va "Sinov xabari" yetib keladi.
+- [ ] **Qurilmalarni ulash** sahifasi: "Internet" qatori "Ruxsat yo'q" bo'lishi kerak; proxy'lar DNS nomi bilan
+      (masalan `proxy.corp.local:3128`), PAC havolasini Group Policy bilan avval sinov guruhiga (OU) tarqating.
 
 ## 4. Orqaga qaytarish
 

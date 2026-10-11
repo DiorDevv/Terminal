@@ -51,6 +51,7 @@ npx playwright test                   # ko'rinmas (headless)
 | `14-dashboard` | to'xtatish/ishga tushirish/qayta yuklash, LAN |
 | `15-system-check` | Tizim tekshiruvi: har bir tekshiruv serverdagi holat bilan bir xil, buzilgan bo'lim aniqlanadi va tuzatilgach yo'qoladi, Dashboard xabari |
 | `16-config-drift` | `squid.conf` diskda panel tashqarisidan o'zgartiriladi: aniqlanadi, qabul qilinadi yoki qaytariladi (config fayliga yozish huquqi kerak: `E2E_SQUID_CONF`, aks holda o'tkazib yuboriladi) |
+| `19-connect` | qurilmalarni ulash: kim foydalana oladi jadvali server bilan bir xil, PAC havolasi loopback emas, saqlangan proxy'lar qurilma oladigan PAC faylida (login'siz), noto'g'ri manzil rad etiladi |
 | `18-backups` | zaxira olish, yuklab olish (gzip), tiklash oynasi farqni ko'rsatadi, tiklash eski holatni qaytaradi va "tiklashdan oldin" zaxirasini qoldiradi, noto'g'ri fayl rad etiladi, o'chirish |
 | `17-config-editor-conflict` | xom config muharriri: ikkinchi administrator eskirgan nusxadan saqlasa rad etiladi, birinchisining ishi va ikkinchisining matni yo'qolmaydi |
 

@@ -33,6 +33,7 @@ type Deps struct {
 	UserPolicyHandler   *handlers.UserPolicyHandler
 	SystemHandler       *handlers.SystemHandler
 	BackupHandler       *handlers.BackupHandler
+	ClientsHandler      *handlers.ClientsHandler
 
 	// Web serves the built frontend for every path the API does not own. Nil
 	// (tests, or a separate frontend server) leaves those paths as plain 404s.
@@ -61,6 +62,10 @@ func NewRouter(d Deps) *gin.Engine {
 	if d.Web != nil {
 		r.NoRoute(d.Web)
 	}
+
+	// Proxy auto-config for client devices: public, fetched before any login.
+	r.GET("/proxy.pac", d.ClientsHandler.PAC)
+	r.GET("/wpad.dat", d.ClientsHandler.PAC)
 
 	r.GET("/api/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
@@ -102,6 +107,7 @@ func NewRouter(d Deps) *gin.Engine {
 		viewer.GET("/squid/access/rules", d.AccessHandler.ListRules)
 		viewer.GET("/squid/access/policy", d.AccessHandler.Policy)
 		viewer.GET("/squid/blocklists", d.BlocklistsHandler.List)
+		viewer.GET("/squid/clients", d.ClientsHandler.Get)
 	}
 
 	// operator: everyday proxy management.
@@ -190,6 +196,8 @@ func NewRouter(d Deps) *gin.Engine {
 		admin.GET("/audit", d.AuditHandler.List)
 
 		admin.GET("/system/check", d.SystemHandler.Check)
+		// What every client device is told to use: admin only.
+		admin.PUT("/squid/clients", d.ClientsHandler.Update)
 
 		admin.GET("/system/backups", d.BackupHandler.List)
 		admin.POST("/system/backups", d.BackupHandler.Create)

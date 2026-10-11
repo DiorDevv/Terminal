@@ -11,6 +11,7 @@ const pages: [string, string, RegExp][] = [
   ["Vaqt cheklovlari", "/restrictions", /Vaqt asosidagi cheklovlar/],
   ["IP guruhlari", "/groups", /^IP guruhlari$/],
   ["Proxy foydalanuvchilari", "/users", /^Proxy foydalanuvchilari$/],
+  ["Qurilmalarni ulash", "/connect", /^Qurilmalarni ulash$/],
   ["Cheklovlar", "/limits", /^Cheklovlar$/],
   ["Statistika", "/stats", /^Statistika$/],
   ["Loglar", "/logs", /Jonli loglar/],

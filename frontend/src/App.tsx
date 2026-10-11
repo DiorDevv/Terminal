@@ -14,6 +14,7 @@ import Blacklist from "./pages/Blacklist";
 import Blocklists from "./pages/Blocklists";
 import ChangePassword from "./pages/ChangePassword";
 import ConfigEditor from "./pages/ConfigEditor";
+import Connect from "./pages/Connect";
 import Dashboard from "./pages/Dashboard";
 import Groups from "./pages/Groups";
 import History from "./pages/History";
@@ -47,6 +48,7 @@ const pages: PageRoute[] = [
   { path: "/restrictions", element: <Restrictions />, guard: true },
   { path: "/groups", element: <Groups />, guard: true },
   { path: "/users", element: <Users />, guard: true },
+  { path: "/connect", element: <Connect /> },
   { path: "/limits", element: <Limits />, min: "operator" },
   { path: "/stats", element: <Stats />, min: "operator" },
   { path: "/logs", element: <Logs />, min: "operator" },

@@ -15,6 +15,7 @@ boshqarmaydi (bir nechta serverni boshqarish hozircha yo'q).
 | **Squid sozlamalari** | Portlar, kesh, timeout, DNS, yuqori proksi va boshqalar formalar bilan; joriy qiymatlar `squid.conf`dan o'qiladi |
 | **Kirish qoidalari** | ACL'lar, tartiblangan qoidalar, shablonlar (oq ro'yxat, kalit so'z, foydalanuvchiga bog'liq), tashqi blocklist manbalari; **siyosat ko'rinishi** va so'rov **sinovchisi** ("nega bu so'rov o'tdi/bloklandi?") |
 | **Proxy foydalanuvchilari** | Qo'shish, o'chirmasdan to'xtatish, amal qilish muddati, kunlik hajm kvotasi, guruhlar, CSV import/eksport |
+| **Qurilmalarni ulash** | Proxy avtomatik sozlash fayli (PAC, `/proxy.pac` va `/wpad.dat`): bir nechta proxy (zaxira), ichki saytlar proxy'siz, Group Policy, Windows, macOS, iPhone, Android va WPAD uchun yo'riqnoma. "Kim foydalana oladi" jadvali: har bir tarmoqdan, internetdan va serverning o'zidan kelgan so'rov Squid qoidalari bo'yicha tekshiriladi; proxy internetga ochiq bo'lsa ogohlantiradi |
 | **Cheklovlar** | Tezlik (`delay_pools`) va bitta fayl hajmi (`reply_body_max_size`) |
 | **Statistika** | `access.log`dan trafik, keshdan olinganlar, bloklashlar, top saytlar/qurilmalar/foydalanuvchilar, jonli Squid ma'lumotlari, disk, log aylantirish |
 | **Ogohlantirishlar** | Squid to'xtasa, disk to'lsa, bloklashlar yoki xatolar ko'paysa: Telegram, webhook, e-pochta |

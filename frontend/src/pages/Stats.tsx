@@ -373,7 +373,8 @@ function LiveCard() {
           )}
 
           <div className="mt-5 grid gap-5 border-t border-white/[0.06] pt-4 md:grid-cols-2">
-            <div>
+            {/* min-w-0: a long path must truncate, not widen the page */}
+            <div className="min-w-0">
               <h4 className="mb-2 flex items-center gap-1.5 text-xs font-medium text-neutral-400">
                 <HardDrive size={13} /> Disk
               </h4>
