@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"context"
+	"crypto/tls"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -9,10 +10,12 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"squidadmin/backend/internal/db"
 	"squidadmin/backend/internal/monitor"
 	"squidadmin/backend/internal/squid"
+	"squidadmin/backend/internal/tlsserve"
 )
 
 const goodConf = "http_port 3128\n# --- squidadmin: access rules (managed, do not edit by hand) ---\nhttp_access deny all\n# --- end squidadmin: access rules ---\n"
@@ -416,6 +419,35 @@ func TestPanelHTTPS(t *testing.T) {
 		e := f.env
 		e.BindAddr, e.CookieSecure = tc.bind, tc.secure
 		expect(t, Run(context.Background(), e), "panel_https", tc.want)
+	}
+}
+
+type fakeCert struct{ info tlsserve.Info }
+
+func (f fakeCert) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) { return nil, nil }
+func (f fakeCert) Current() tlsserve.Info                                        { return f.info }
+
+func TestPanelHTTPSServedByThePanel(t *testing.T) {
+	f := newFixture(t)
+	now := time.Date(2026, 10, 11, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		left time.Duration
+		want Status
+		text string
+	}{
+		{400 * 24 * time.Hour, OK, "valid until"},
+		{10 * 24 * time.Hour, Warn, "expires in 10 days"},
+		{-time.Hour, Fail, "expired"},
+	} {
+		e := f.env
+		e.BindAddr = "0.0.0.0" // plain HTTP on every interface would be a warning
+		e.Now = func() time.Time { return now }
+		e.TLS = fakeCert{tlsserve.Info{Mode: "self-signed", NotAfter: now.Add(tc.left), Fingerprint: "AB:CD"}}
+		r := Run(context.Background(), e)
+		c := expect(t, r, "panel_https", tc.want)
+		if !strings.Contains(c.Detail, tc.text) || !strings.Contains(c.Detail, "AB:CD") {
+			t.Errorf("%v left: detail %q", tc.left, c.Detail)
+		}
 	}
 }
 

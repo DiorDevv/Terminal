@@ -30,6 +30,13 @@ type Config struct {
 	AdminUsername string
 	AdminPassword string
 
+	// TLSMode makes the panel serve HTTPS itself: "self-signed" (a certificate
+	// it makes and keeps next to the database) or "files" (TLSCertFile and
+	// TLSKeyFile). Empty or "off" serves plain HTTP (behind a reverse proxy).
+	TLSMode     string
+	TLSCertFile string
+	TLSKeyFile  string
+
 	// FrontendOrigin is a comma-separated list of browser origins allowed to
 	// call the API (CORS, CSRF and WebSocket checks).
 	FrontendOrigin string
@@ -137,6 +144,9 @@ func Load() Config {
 		BasicAuthHelper:        envOr("SQUID_BASIC_AUTH_HELPER", "/usr/lib/squid/basic_ncsa_auth"),
 		AdminUsername:          envOr("ADMIN_USERNAME", "admin"),
 		AdminPassword:          os.Getenv("ADMIN_PASSWORD"),
+		TLSMode:                os.Getenv("TLS_MODE"),
+		TLSCertFile:            os.Getenv("TLS_CERT_FILE"),
+		TLSKeyFile:             os.Getenv("TLS_KEY_FILE"),
 		FrontendOrigin:         envOr("FRONTEND_ORIGIN", "http://localhost:5173"),
 		CookieSecure:           envBool("COOKIE_SECURE", false),
 		TrustedProxies:         envOr("TRUSTED_PROXIES", "127.0.0.1,::1"),

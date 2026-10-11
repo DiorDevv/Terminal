@@ -22,6 +22,10 @@
 #                     The panel serves its own interface, so the address you open it at
 #                     is always allowed; this is only for a separate frontend server
 #                                                              (default http://localhost:5173)
+#   --no-tls          serve plain HTTP (behind your own reverse proxy). By default a new
+#                     install serves HTTPS with a self-signed certificate the panel makes
+#   --tls             turn on HTTPS (self-signed) in an EXISTING install whose env file
+#                     has no TLS_MODE yet (the env file is otherwise never changed)
 #   --service NAME    systemd unit name of squid              (default squid)
 #   --unit NAME       name for the panel's own unit           (default squidadmin)
 #   --uninstall       remove the service, sudoers rule and account (keeps data + squid files)
@@ -36,6 +40,8 @@ SQUID_UNIT=squid
 UNIT=squidadmin
 BIN=""
 UNINSTALL=0
+TLS=self-signed
+ADD_TLS=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -47,6 +53,8 @@ while [[ $# -gt 0 ]]; do
     --service)   SQUID_UNIT="$2"; shift 2 ;;
     --unit)      UNIT="$2"; shift 2 ;;
     --uninstall) UNINSTALL=1; shift ;;
+    --no-tls)    TLS=off; shift ;;
+    --tls)       ADD_TLS=1; shift ;;
     -h|--help)   sed -n '2,25p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
@@ -181,7 +189,16 @@ SYSTEMCTL_BIN=${SYSTEMCTL}
 SQUID_USE_SUDO=true
 SQUID_MANAGER=systemd
 
-# Set to true when the panel is served over HTTPS.
+# HTTPS served by the panel itself: "self-signed" (a certificate the panel makes in
+# ${DATA_DIR}/tls; browsers warn once, compare the fingerprint from
+# journalctl -u ${UNIT}), "files" (TLS_CERT_FILE, TLS_KEY_FILE; re-read when replaced)
+# or "off" (plain HTTP, only behind a reverse proxy with BIND_ADDR=127.0.0.1).
+TLS_MODE=${TLS}
+#TLS_CERT_FILE=/etc/ssl/certs/panel.pem
+#TLS_KEY_FILE=/etc/ssl/private/panel.key
+
+# Set to true when a reverse proxy in front of the panel serves HTTPS (with
+# TLS_MODE the panel marks its cookie Secure by itself).
 COOKIE_SECURE=false
 
 # First-start admin: leave ADMIN_PASSWORD unset and a random one is printed once
@@ -189,8 +206,15 @@ COOKIE_SECURE=false
 ADMIN_USERNAME=admin
 EOF
   chown root:"$SVC_USER" "$ENV_DIR/env"; chmod 0640 "$ENV_DIR/env"
+elif [[ $ADD_TLS -eq 1 ]]; then
+  if grep -qE '^[[:space:]]*TLS_MODE=' "$ENV_DIR/env"; then
+    warn "$ENV_DIR/env already sets TLS_MODE — left untouched"
+  else
+    log "turning on HTTPS (TLS_MODE=self-signed) in $ENV_DIR/env"
+    printf '\n# Added by install.sh --tls: HTTPS with a self-signed certificate.\nTLS_MODE=self-signed\n' >> "$ENV_DIR/env"
+  fi
 else
-  warn "$ENV_DIR/env already exists — left untouched"
+  warn "$ENV_DIR/env already exists — left untouched (use --tls to turn on HTTPS)"
 fi
 
 # ------------------------------------------------------------------------ unit
@@ -237,7 +261,12 @@ systemctl restart "${UNIT}"
 sleep 2
 
 if systemctl is-active --quiet "${UNIT}"; then
-  log "${UNIT} is running on port ${PORT} as user ${SVC_USER}"
+  SCHEME=http
+  if grep -qE '^[[:space:]]*TLS_MODE=(self-signed|files)' "$ENV_DIR/env" 2>/dev/null; then SCHEME=https; fi
+  log "${UNIT} is running as user ${SVC_USER}: open ${SCHEME}://$(hostname -I 2>/dev/null | awk '{print $1}'):${PORT}"
+  if [[ $SCHEME == https ]]; then
+    journalctl -u "${UNIT}" --no-pager -n 60 2>/dev/null | grep -E "certificate SHA-256" | tail -1 | sed 's/.*https: /  /' || true
+  fi
   echo
   echo "First-start admin password (shown once):"
   journalctl -u "${UNIT}" --no-pager -n 40 2>/dev/null | grep -E "username:|password:" || echo "  (already created earlier — see journalctl -u ${UNIT})"

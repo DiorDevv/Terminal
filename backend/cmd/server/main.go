@@ -29,6 +29,7 @@ import (
 	"squidadmin/backend/internal/doctor"
 	"squidadmin/backend/internal/monitor"
 	"squidadmin/backend/internal/squid"
+	"squidadmin/backend/internal/tlsserve"
 	"squidadmin/backend/internal/web"
 	"squidadmin/backend/internal/ws"
 )
@@ -188,6 +189,17 @@ func main() {
 		go backups.RunAuto(stopMonitor, time.Duration(cfg.AutoBackupHours)*time.Hour, log.Printf)
 	}
 
+	// HTTPS served by the panel itself (TLS_MODE); nil serves plain HTTP.
+	certs, err := tlsSource(cfg)
+	if err != nil {
+		log.Fatalf("tls: %v", err)
+	}
+	if certs != nil {
+		info := certs.Current()
+		log.Printf("https: %s certificate for %s, valid until %s", info.Mode, strings.Join(info.Names, ", "), info.NotAfter.Format("2006-01-02"))
+		log.Printf("https: certificate SHA-256 fingerprint %s (compare it with what the browser shows)", info.Fingerprint)
+	}
+
 	origins := origin.ParseList(cfg.FrontendOrigin)
 
 	router := api.NewRouter(api.Deps{
@@ -222,6 +234,7 @@ func main() {
 			DiskPaths:     disks,
 			BindAddr:      cfg.BindAddr,
 			CookieSecure:  cfg.CookieSecure,
+			TLS:           certs,
 		}),
 		BackupHandler:  handlers.NewBackupHandler(backups, cfg.AutoBackupHours),
 		MonitorHandler: handlers.NewMonitorHandler(statsStore, ingestor, alerts, squidMgr, logDir, cfg.SquidManagerURL, disks),
@@ -242,6 +255,20 @@ func main() {
 		MaxHeaderBytes:    64 << 10,
 	}
 
+	ln, err := net.Listen("tcp", srv.Addr)
+	if err != nil {
+		log.Fatalf("server: %v", err)
+	}
+	serveLn := ln
+	// With HTTPS, a browser that asks for http:// on the same port is sent to
+	// https:// rather than shown garbage.
+	redirect := &http.Server{Handler: tlsserve.Redirect(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 5 * time.Second}
+	if certs != nil {
+		tlsLn, plainLn := tlsserve.Split(ln, tlsserve.Config(certs.GetCertificate))
+		serveLn = tlsLn
+		go redirect.Serve(plainLn)
+	}
+
 	// systemd stops the service with SIGTERM: finish in-flight requests (a
 	// half-applied squid.conf change) before the process goes away.
 	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -250,13 +277,18 @@ func main() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
+		redirect.Close()
 		if err := srv.Shutdown(shutdownCtx); err != nil {
 			log.Printf("shutdown: %v", err)
 		}
 	}()
 
-	log.Printf("squidadmin %s listening on %s (extra allowed origins: %s)", version, srv.Addr, strings.Join(origins, ", "))
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	scheme := "http"
+	if certs != nil {
+		scheme = "https"
+	}
+	log.Printf("squidadmin %s listening on %s://%s (extra allowed origins: %s)", version, scheme, srv.Addr, strings.Join(origins, ", "))
+	if err := srv.Serve(serveLn); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
 		log.Fatalf("server: %v", err)
 	}
 	<-ctx.Done()
@@ -327,6 +359,28 @@ func useSystemd(cfg config.Config) bool {
 	default:
 		return squid.SystemdAvailable(cfg.SystemctlBin)
 	}
+}
+
+// tlsSource picks the certificate from TLS_MODE (and TLS_CERT_FILE /
+// TLS_KEY_FILE). Giving the two files without a mode means "files".
+func tlsSource(cfg config.Config) (tlsserve.Source, error) {
+	mode := strings.ToLower(strings.TrimSpace(cfg.TLSMode))
+	if mode == "" && cfg.TLSCertFile != "" && cfg.TLSKeyFile != "" {
+		mode = tlsserve.ModeFiles
+	}
+	switch mode {
+	case "", tlsserve.ModeOff:
+		return nil, nil
+	case tlsserve.ModeSelfSigned:
+		return tlsserve.NewOwn(filepath.Join(filepath.Dir(cfg.DBPath), "tls"))
+	case tlsserve.ModeFiles:
+		if cfg.TLSCertFile == "" || cfg.TLSKeyFile == "" {
+			return nil, errors.New("TLS_MODE=files needs TLS_CERT_FILE and TLS_KEY_FILE")
+		}
+		f, _, err := tlsserve.LoadFiles(cfg.TLSCertFile, cfg.TLSKeyFile)
+		return f, err
+	}
+	return nil, fmt.Errorf("TLS_MODE=%q: use self-signed, files or off", cfg.TLSMode)
 }
 
 func splitList(s string) []string {

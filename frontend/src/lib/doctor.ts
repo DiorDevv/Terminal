@@ -131,7 +131,7 @@ export const checkInfo: Record<string, CheckInfo> = {
   panel_https: {
     title: "Panelga HTTPS orqali kiriladi",
     why: "HTTP orqali parol va sessiya kaliti tarmoqda ochiq yuriladi.",
-    fix: "Panelni nginx yoki Caddy orqasiga qo'ying, BIND_ADDR=127.0.0.1 va COOKIE_SECURE=true qiling (README «HTTPS» bo'limi).",
+    fix: "Eng oddiy yo'l: /etc/squidadmin/env ga TLS_MODE=self-signed qo'shib, panelni qayta ishga tushiring (yoki sudo ./deploy/install.sh --tls). O'z sertifikatingiz bo'lsa TLS_MODE=files. Yoki nginx/Caddy orqasida BIND_ADDR=127.0.0.1 va COOKIE_SECURE=true (README «HTTPS» bo'limi). Sertifikat muddati tugayotgan bo'lsa, uni yangilang.",
   },
 };
 

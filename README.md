@@ -62,15 +62,23 @@ sudo journalctl -u squidadmin -o cat | grep -A2 username
 
 ## HTTPS (ochiq tarmoq uchun majburiy)
 
-Panelning o'zi oddiy HTTP'da gaplashadi. Parollar tarmoqda ochiq ketmasligi uchun uni **TLS bilan reverse proxy**
-orqasiga qo'ying va faqat lokal manzilda tinglating.
+Panel HTTPS'ni **o'zi** bera oladi. Yangi o'rnatishda bu standart bo'yicha yoqilgan (`TLS_MODE=self-signed`):
+panel o'z sertifikatini yaratadi (`/var/lib/squidadmin/tls`, 3 yil, muddati tugashidan 30 kun oldin o'zi yangilaydi)
+va o'sha portning o'zida `http://` bilan kelganlarni `https://` ga yo'naltiradi.
 
-`/etc/squidadmin/env` ga qo'shing:
-```
-BIND_ADDR=127.0.0.1
-COOKIE_SECURE=true
-```
-keyin `sudo systemctl restart squidadmin`.
+- **Eski o'rnatishda yoqish:** `sudo ./deploy/install.sh --tls` (yoki `/etc/squidadmin/env` ga `TLS_MODE=self-signed` qo'shib
+  `sudo systemctl restart squidadmin`).
+- **Brauzer ogohlantirishi:** self-signed sertifikatga brauzer bir marta "ishonchsiz" deydi. Rozi bo'lishdan oldin
+  brauzerdagi SHA-256 barmoq izini `sudo journalctl -u squidadmin | grep fingerprint` dagi bilan solishtiring.
+  Xuddi shu barmoq izi **Tizim tekshiruvi** sahifasida ham ko'rsatiladi.
+- **O'z sertifikatingiz** (masalan, kompaniya CA'si yoki Let's Encrypt): `TLS_MODE=files`, `TLS_CERT_FILE=...`, `TLS_KEY_FILE=...`.
+  Fayllar almashtirilsa (yangilanish), panel ularni qayta ishga tushirishsiz o'zi o'qiydi. Kalit fayli `squidadmin`
+  foydalanuvchisiga o'qiladigan bo'lishi kerak.
+- Faqat TLS 1.2 va undan yuqori. HTTPS'da sessiya cookie'si avtomatik `Secure` bo'ladi.
+- Tizim tekshiruvi sertifikat muddati 14 kundan kam qolsa ogohlantiradi, tugagan bo'lsa xato beradi.
+
+**Reverse proxy orqali** (domen va avtomatik Let's Encrypt kerak bo'lsa): `TLS_MODE=off`, `BIND_ADDR=127.0.0.1`,
+`COOKIE_SECURE=true`.
 
 **Caddy** (sertifikatni o'zi oladi va yangilaydi; WebSocket avtomatik ishlaydi):
 ```
@@ -108,7 +116,9 @@ Panel `X-Forwarded-For`ga faqat `TRUSTED_PROXIES` (odatda `127.0.0.1`) dan ishon
 | `PORT` / `BIND_ADDR` | `8080` / hammasi | Qaysi manzilda tinglaydi |
 | `DB_PATH` | `./data/squidadmin.db` | Ma'lumotlar bazasi (o'rnatuvchi `/var/lib/squidadmin` qo'yadi) |
 | `FRONTEND_ORIGIN` | `http://localhost:5173` | Qo'shimcha ruxsat etilgan brauzer manzillari (panel o'z manzilini o'zi ruxsat etadi) |
-| `COOKIE_SECURE` | `false` | HTTPS orqasida `true` |
+| `TLS_MODE` | `off` (o'rnatuvchi: `self-signed`) | Panel HTTPS'ni o'zi beradi: `self-signed`, `files` yoki `off` |
+| `TLS_CERT_FILE` / `TLS_KEY_FILE` | | `TLS_MODE=files` uchun sertifikat va kalit (almashtirilsa o'zi qayta o'qiladi) |
+| `COOKIE_SECURE` | `false` | HTTPS beradigan reverse proxy orqasida `true` (`TLS_MODE` bilan kerak emas) |
 | `TRUSTED_PROXIES` | `127.0.0.1,::1` | `X-Forwarded-For`ga ishoniladigan proxylar |
 | `SQUID_CONF_PATH` | `/etc/squid/squid.conf` | Squid konfiguratsiyasi |
 | `SQUID_ACCESS_LOG` / `SQUID_LOG_DIR` | `/var/log/squid/access.log` | Statistika manbai / log papkasi |

@@ -24,6 +24,7 @@ import (
 
 	"squidadmin/backend/internal/monitor"
 	"squidadmin/backend/internal/squid"
+	"squidadmin/backend/internal/tlsserve"
 )
 
 type Status string
@@ -78,6 +79,11 @@ type Env struct {
 
 	BindAddr     string
 	CookieSecure bool
+	// TLS is the certificate the panel serves itself; nil when it serves
+	// plain HTTP.
+	TLS tlsserve.Source
+	// Now is the clock (tests); nil means time.Now.
+	Now func() time.Time
 }
 
 // Disk usage thresholds, in percent used.
@@ -576,7 +582,26 @@ func checkCacheManager(ctx context.Context, e Env) (Status, string) {
 // checkPanelHTTPS warns when the panel is reachable from the network over
 // plain HTTP: the session cookie and passwords then cross it unencrypted. A
 // panel bound to loopback is assumed to sit behind a TLS reverse proxy.
+// certWarnDays is how close to expiry a certificate gets a warning.
+const certWarnDays = 14
+
 func checkPanelHTTPS(_ context.Context, e Env) (Status, string) {
+	if e.TLS != nil {
+		now := time.Now()
+		if e.Now != nil {
+			now = e.Now()
+		}
+		info := e.TLS.Current()
+		detail := fmt.Sprintf("serves HTTPS itself (%s certificate, valid until %s, SHA-256 %s)",
+			info.Mode, info.NotAfter.Format("2006-01-02"), info.Fingerprint)
+		switch left := info.NotAfter.Sub(now); {
+		case left <= 0:
+			return Fail, "the TLS certificate expired on " + info.NotAfter.Format("2006-01-02") + "; " + detail
+		case left < certWarnDays*24*time.Hour:
+			return Warn, fmt.Sprintf("the TLS certificate expires in %d days; %s", int(left.Hours()/24), detail)
+		}
+		return OK, detail
+	}
 	if e.CookieSecure {
 		return OK, ""
 	}
