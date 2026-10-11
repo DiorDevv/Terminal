@@ -577,6 +577,9 @@ func (s *Service) reseal(tx *sql.Tx, a *Archive, opts Options) error {
 		}
 		from = b
 	}
+	if err := resealAlerts(tx, from, s.Box); err != nil {
+		return err
+	}
 	if !opts.PanelAccounts {
 		return nil
 	}
@@ -608,6 +611,48 @@ func (s *Service) reseal(tx *sql.Tx, a *Archive, opts Options) error {
 		}
 	}
 	return nil
+}
+
+// alertSecretPaths are the secret fields of the alert settings document.
+var alertSecretPaths = [][2]string{{"telegram", "token"}, {"webhook", "url"}, {"email", "password"}}
+
+// resealAlerts moves the alert channels' secrets in the restored settings to
+// this server's key. The document is handled generically, so the backup
+// package does not depend on the alert code.
+func resealAlerts(tx *sql.Tx, from, to *secret.Box) error {
+	var raw string
+	err := tx.QueryRow(`SELECT config FROM main.alert_config WHERE id = 1`).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+		return fmt.Errorf("alert settings in the backup: %w", err)
+	}
+	for _, p := range alertSecretPaths {
+		sect, ok := doc[p[0]].(map[string]any)
+		if !ok {
+			continue
+		}
+		v, ok := sect[p[1]].(string)
+		if !ok || v == "" {
+			continue
+		}
+		nv, err := secret.Reseal(v, from, to)
+		if err != nil {
+			return fmt.Errorf("alert %s %s cannot be opened: %w", p[0], p[1], err)
+		}
+		sect[p[1]] = nv
+	}
+	out, err := json.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(`UPDATE main.alert_config SET config = ? WHERE id = 1`, string(out))
+	return err
 }
 
 // commonColumns lists the columns of table that exist both here and in the

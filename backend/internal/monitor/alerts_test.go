@@ -1,6 +1,10 @@
 package monitor
 
 import (
+	"path/filepath"
+
+	"squidadmin/backend/internal/secret"
+
 	"bufio"
 	"context"
 	"encoding/json"
@@ -618,3 +622,54 @@ func TestEmailHeadersCannotBeInjected(t *testing.T) {
 }
 
 var _ = io.Discard
+
+func TestChannelSecretsAreStoredSealed(t *testing.T) {
+	r := newAlertRig(t)
+	box, _ := secret.LoadOrCreate(filepath.Join(t.TempDir(), "k"))
+	r.a.SetBox(box)
+	cfg := DefaultConfig()
+	cfg.Telegram = TelegramConfig{Enabled: true, Token: "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw", ChatID: "-100123"}
+	cfg.Webhook = WebhookConfig{Enabled: true, URL: "https://hooks.example.com/services/SECRET"}
+	cfg.Email = EmailConfig{Enabled: true, Host: "smtp.example.com", Port: 587, Username: "bot", Password: "hunter2-password", From: "a@example.com", To: []string{"b@example.com"}}
+	if _, err := r.a.SetConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	var raw string
+	r.a.db.QueryRow(`SELECT config FROM alert_config`).Scan(&raw)
+	for _, s := range []string{"AAHdqTcv", "services/SECRET", "hunter2"} {
+		if strings.Contains(raw, s) {
+			t.Errorf("the database must not hold %q in the clear", s)
+		}
+	}
+	got, err := r.a.Config()
+	if err != nil || got.Telegram.Token != cfg.Telegram.Token || got.Webhook.URL != cfg.Webhook.URL || got.Email.Password != cfg.Email.Password {
+		t.Fatalf("read back: %+v %v", got, err)
+	}
+}
+
+func TestSecretsFromAnEarlierVersionGetSealed(t *testing.T) {
+	r := newAlertRig(t)
+	plain := `{"telegram":{"enabled":true,"token":"123:plain-token","chat_id":"1"},"webhook":{"enabled":false,"url":""},"email":{"enabled":false,"to":[]}}`
+	r.a.db.Exec(`INSERT INTO alert_config (id, config) VALUES (1, ?)`, plain)
+	box, _ := secret.LoadOrCreate(filepath.Join(t.TempDir(), "k"))
+	r.a.SetBox(box)
+
+	if c, err := r.a.Config(); err != nil || c.Telegram.Token != "123:plain-token" {
+		t.Fatalf("an old plain value must still be readable: %+v %v", c, err)
+	}
+	changed, err := r.a.SealStored()
+	if err != nil || !changed {
+		t.Fatalf("SealStored: %v %v", changed, err)
+	}
+	var raw string
+	r.a.db.QueryRow(`SELECT config FROM alert_config`).Scan(&raw)
+	if strings.Contains(raw, "plain-token") {
+		t.Error("now sealed")
+	}
+	if c, _ := r.a.Config(); c.Telegram.Token != "123:plain-token" {
+		t.Error("and still the same token")
+	}
+	if changed, _ := r.a.SealStored(); changed {
+		t.Error("nothing to do the second time")
+	}
+}

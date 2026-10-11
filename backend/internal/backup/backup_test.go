@@ -646,3 +646,36 @@ func TestBackupCarriesTheKey(t *testing.T) {
 		t.Error("the key must be in the backup")
 	}
 }
+
+func TestRestoreOnAnotherServerResealsAlertSecrets(t *testing.T) {
+	r := newRig(t)
+	keyA, _ := secret.LoadOrCreate(filepath.Join(t.TempDir(), "a.key"))
+	keyB, _ := secret.LoadOrCreate(filepath.Join(t.TempDir(), "b.key"))
+	r.s.Box = keyA
+	tok, _ := keyA.Seal("123:telegram")
+	pw, _ := keyA.Seal("smtp-pass")
+	r.exec(`INSERT INTO alert_config (id, config) VALUES (1, ?)`,
+		`{"telegram":{"enabled":true,"token":"`+tok+`","chat_id":"1"},"webhook":{"enabled":false,"url":""},"email":{"enabled":true,"password":"`+pw+`","to":[]}}`)
+	b := r.create(KindManual)
+
+	r.s.Box = keyB
+	if _, err := r.s.Restore(r.open(b.Name), Options{}); err != nil {
+		t.Fatal(err)
+	}
+	var raw string
+	r.conn.QueryRow(`SELECT config FROM alert_config`).Scan(&raw)
+	var doc struct {
+		Telegram struct{ Token string }    `json:"telegram"`
+		Email    struct{ Password string } `json:"email"`
+	}
+	json.Unmarshal([]byte(raw), &doc)
+	if v, err := keyB.Open(doc.Telegram.Token); err != nil || v != "123:telegram" {
+		t.Errorf("token: %q %v", v, err)
+	}
+	if v, err := keyB.Open(doc.Email.Password); err != nil || v != "smtp-pass" {
+		t.Errorf("password: %q %v", v, err)
+	}
+	if !strings.Contains(raw, `"chat_id":"1"`) {
+		t.Error("the rest of the document is kept")
+	}
+}

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"squidadmin/backend/internal/netguard"
+	"squidadmin/backend/internal/secret"
 )
 
 // Conditions the panel watches. Each is either "firing" or not; a notification
@@ -256,6 +257,69 @@ type Alerts struct {
 
 	mu         sync.Mutex
 	downStreak int
+
+	// box seals the channel secrets in the database; nil keeps them plain (tests).
+	box *secret.Box
+}
+
+// SetBox makes the alert settings store their secrets sealed.
+func (a *Alerts) SetBox(b *secret.Box) { a.box = b }
+
+// secretFields are the parts of the configuration that are secrets.
+func secretFields(c *Config) []*string {
+	return []*string{&c.Telegram.Token, &c.Webhook.URL, &c.Email.Password}
+}
+
+// SealStored seals secrets that an earlier version stored in the clear. It
+// changes nothing when they are sealed already (or there are none).
+func (a *Alerts) SealStored() (bool, error) {
+	if a.box == nil {
+		return false, nil
+	}
+	var raw string
+	err := a.db.QueryRow(`SELECT config FROM alert_config WHERE id = 1`).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var stored Config
+	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
+		return false, err
+	}
+	plain := false
+	for _, f := range secretFields(&stored) {
+		if *f != "" && !secret.IsSealed(*f) {
+			plain = true
+		}
+	}
+	if !plain {
+		return false, nil
+	}
+	c, err := a.Config()
+	if err != nil {
+		return false, err
+	}
+	return true, a.store(c)
+}
+
+// store writes a configuration with its secrets sealed.
+func (a *Alerts) store(c Config) error {
+	sealed := c
+	if a.box != nil {
+		for _, f := range secretFields(&sealed) {
+			v, err := a.box.Seal(*f)
+			if err != nil {
+				return err
+			}
+			*f = v
+		}
+	}
+	raw, _ := json.Marshal(sealed)
+	_, err := a.db.Exec(`INSERT INTO alert_config (id, config) VALUES (1, ?)
+		ON CONFLICT(id) DO UPDATE SET config = excluded.config`, string(raw))
+	return err
 }
 
 func NewAlerts(db *sql.DB, probe Probe, allowLoopback bool) *Alerts {
@@ -298,6 +362,15 @@ func (a *Alerts) Config() (Config, error) {
 	if err := json.Unmarshal([]byte(raw), &c); err != nil {
 		return Config{}, fmt.Errorf("stored alert settings are unreadable: %w", err)
 	}
+	if a.box != nil {
+		for _, f := range secretFields(&c) {
+			v, err := a.box.OpenOrPlain(*f)
+			if err != nil {
+				return Config{}, fmt.Errorf("stored alert secrets cannot be opened: %w", err)
+			}
+			*f = v
+		}
+	}
 	return c, nil
 }
 
@@ -314,10 +387,7 @@ func (a *Alerts) SetConfig(in Config) (Config, error) {
 	if err := Validate(c); err != nil {
 		return Config{}, err
 	}
-	raw, _ := json.Marshal(c)
-	_, err = a.db.Exec(`INSERT INTO alert_config (id, config) VALUES (1, ?)
-		ON CONFLICT(id) DO UPDATE SET config = excluded.config`, string(raw))
-	return c, err
+	return c, a.store(c)
 }
 
 type check struct {

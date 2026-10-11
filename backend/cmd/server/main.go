@@ -129,6 +129,12 @@ func main() {
 	ingestor.SetDetailRetention(time.Duration(cfg.DetailRetentionDays) * 24 * time.Hour)
 	statsStore := monitor.NewStore(conn)
 	alerts := monitor.NewAlerts(conn, &liveProbe{mgr: squidMgr, ingest: ingestor, disks: disks}, cfg.AlertAllowLoopback)
+	alerts.SetBox(box)
+	if sealed, err := alerts.SealStored(); err != nil {
+		log.Printf("warning: alert secrets: %v", err)
+	} else if sealed {
+		log.Printf("alert channel secrets stored by an earlier version are now sealed")
+	}
 
 	// Account settings, user groups and limits.
 	userPolicy := squid.NewUserPolicy(conn, squidMgr, userMgr, statsStore.UserBytesSince)
