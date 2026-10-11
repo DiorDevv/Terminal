@@ -46,6 +46,16 @@ func (h *UsersHandler) Add(c *gin.Context) {
 		return
 	}
 
+	if foreign, err := h.users.ForeignAuth(); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	} else if foreign != "" {
+		c.JSON(http.StatusConflict, gin.H{"error": squid.ErrForeignAuth.Error() + " (" + foreign +
+			"); proxy accounts of the panel would make every browser ask for a password, so they are not used here",
+			"code": "foreign_auth"})
+		return
+	}
+
 	if err := h.users.AddUser(req.Username, req.Password); err != nil {
 		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
 		return

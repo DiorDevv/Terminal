@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"log"
 	"math/big"
@@ -29,6 +31,7 @@ import (
 	"squidadmin/backend/internal/db"
 	"squidadmin/backend/internal/doctor"
 	"squidadmin/backend/internal/monitor"
+	"squidadmin/backend/internal/preflight"
 	"squidadmin/backend/internal/squid"
 	"squidadmin/backend/internal/tlsserve"
 	"squidadmin/backend/internal/web"
@@ -43,6 +46,9 @@ const legacyDefaultPassword = "admin123"
 var version = "dev"
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "preflight" {
+		os.Exit(runPreflight(os.Args[2:]))
+	}
 	if err := godotenv.Load(); err != nil {
 		log.Println("no .env file found, using environment/defaults")
 	}
@@ -399,6 +405,40 @@ func splitList(s string) []string {
 		}
 	}
 	return out
+}
+
+// runPreflight is "squidadmin-backend preflight": the pre-install check of an
+// existing squid (see package preflight). It changes nothing. Exit status 1
+// means something blocks the installation.
+func runPreflight(args []string) int {
+	cfg := config.Load()
+	fs := flag.NewFlagSet("preflight", flag.ExitOnError)
+	conf := fs.String("conf", cfg.SquidConfPath, "squid.conf to check")
+	root := fs.String("root", "", "check a copy: the server's files are under this directory (e.g. DIR/etc/squid/squid.conf)")
+	bin := fs.String("squid", cfg.SquidBin, "squid binary")
+	asJSON := fs.Bool("json", false, "print the report as JSON")
+	fs.Parse(args)
+
+	r, err := preflight.Run(preflight.Options{
+		Conf: *conf, Root: *root, SquidBin: *bin,
+		BlacklistPath: cfg.BlacklistPath, BlacklistACL: cfg.BlacklistACL,
+		PasswdPath: cfg.PasswdPath, AccessLog: cfg.SquidAccessLog,
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "preflight:", err)
+		return 2
+	}
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		enc.Encode(r)
+	} else {
+		fmt.Print(r.Text())
+	}
+	if r.Worst() == preflight.Fail {
+		return 1
+	}
+	return 0
 }
 
 // reportReapply tells the administrator that squid.conf had been replaced and

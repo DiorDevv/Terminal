@@ -289,7 +289,7 @@ paths:
   # ------------------------------------------------ proxy accounts and limits
   /squid/users:
     get: { summary: Proxy user names (all roles), x-role: viewer, responses: { "200": { description: "{users: [name]}" } } }
-    post: { summary: Create a proxy user or change their password, description: "Body {username, password}; the first user turns proxy authentication on.", x-role: operator, responses: { "200": { description: ReloadResult } } }
+    post: { summary: Create a proxy user or change their password, description: "Body {username, password}; the first user turns proxy authentication on. Refused with 409 (code foreign_auth) when squid.conf already logs users in another way (AD/Kerberos, NTLM, LDAP, another password file).", x-role: operator, responses: { "200": { description: ReloadResult }, "409": { description: another login scheme is configured } } }
   /squid/users/{username}:
     delete: { summary: Delete a proxy user with their settings and group memberships, x-role: operator, responses: { "200": { description: ReloadResult } } }
   /squid/proxy-users:

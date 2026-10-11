@@ -174,3 +174,11 @@ func (b *BlacklistManager) ensureDirectivesIn(content string) (string, error) {
 	lines = insertAt(lines, denyStageAnchor(lines), block)
 	return strings.Join(lines, "\n"), nil
 }
+
+// FirstStartEdit is what a freshly installed panel writes into an existing
+// squid.conf on its first start (the blacklist ACL and its deny rule; every
+// other block is generated from an empty database and adds nothing). The
+// pre-install check shows it to the administrator before anything is touched.
+func FirstStartEdit(content, blacklistPath, aclName string) (string, error) {
+	return (&BlacklistManager{Path: blacklistPath, ACLName: aclName}).ensureDirectivesIn(content)
+}

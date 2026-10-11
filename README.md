@@ -31,7 +31,12 @@ boshqarmaydi (bir nechta serverni boshqarish hozircha yo'q).
 
 ## O'rnatish
 
-Ishlab turgan Squid'ingiz bo'lsa, avval **zaxira oling**: `sudo cp -a /etc/squid /root/squid-backup`.
+**Odamlar ishlab turgan Squid'ga o'rnatayotgan bo'lsangiz**, avval [docs/production.md](docs/production.md) ni o'qing:
+nusxada oldindan tekshirish (`squidadmin-backend preflight --root ...`), o'rnatish, tekshiruv ro'yxati va orqaga qaytarish.
+
+O'rnatuvchi Squid'ga tegishdan oldin config'ni tekshiradi (to'siq bo'lsa hech narsa o'zgartirmay to'xtaydi) va
+`/etc/squid` ning to'liq zaxirasini `/var/backups/squidadmin/` ga oladi. O'rnatishdan oldingi holatga qaytish:
+`sudo ./deploy/rollback.sh`.
 
 **A) Serverning o'zida yig'ib o'rnatish**
 ```bash

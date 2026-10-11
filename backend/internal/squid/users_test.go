@@ -223,3 +223,24 @@ func TestMigrationLeavesEverythingElseAlone(t *testing.T) {
 		})
 	}
 }
+
+func TestForeignAuthIsRecognised(t *testing.T) {
+	const helper, passwd = "/usr/lib/squid/basic_ncsa_auth", "/etc/squid/passwd"
+	for name, tc := range map[string]struct {
+		conf string
+		want string
+	}{
+		"none":              {"http_access allow all\n", ""},
+		"panel block":       {authBlockMarker + "\nauth_param basic program " + helper + " " + passwd + "\n# --- end squidadmin ---\n", ""},
+		"copy in a block":   {accessBlockStart + "\nauth_param basic program " + helper + " " + passwd + "\n" + accessBlockEnd + "\n", ""},
+		"same file by hand": {"auth_param basic program " + helper + " " + passwd + "\n", ""},
+		"kerberos":          {"auth_param negotiate program /usr/lib/squid/negotiate_kerberos_auth -s GSS_C_NO_NAME\n", "negotiate (/usr/lib/squid/negotiate_kerberos_auth)"},
+		"other file":        {"auth_param basic program " + helper + " /etc/squid/other\n", "basic (" + helper + ")"},
+		"ldap":              {"auth_param basic program /usr/lib/squid/basic_ldap_auth -b dc=corp\n", "basic (/usr/lib/squid/basic_ldap_auth)"},
+		"comment":           {"# auth_param negotiate program /x\n", ""},
+	} {
+		if got := foreignAuthIn(tc.conf, helper, passwd); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}

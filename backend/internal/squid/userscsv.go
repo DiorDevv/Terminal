@@ -322,6 +322,17 @@ func (p *UserPolicy) ImportCSV(r io.Reader, dryRun bool) (report ImportReport, c
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
+	for _, row := range valid {
+		if row.password != "" {
+			if foreign, err := p.users.ForeignAuth(); err != nil {
+				return report, false, err
+			} else if foreign != "" {
+				return report, false, fmt.Errorf("%w (%s): accounts with passwords cannot be imported", ErrForeignAuth, foreign)
+			}
+			break
+		}
+	}
+
 	createdAny := false
 	for _, row := range valid {
 		if row.password != "" {

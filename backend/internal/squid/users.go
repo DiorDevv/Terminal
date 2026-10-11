@@ -2,6 +2,7 @@ package squid
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -152,6 +153,48 @@ func (u *UserManager) RemoveUser(username string) error {
 	}
 
 	return nil
+}
+
+// ErrForeignAuth means squid.conf already logs users in some other way (AD /
+// Kerberos, NTLM, LDAP, another password file). Adding the panel's own basic
+// login next to it would make browsers ask everyone for a password, so proxy
+// accounts are refused instead.
+var ErrForeignAuth = errors.New("proxy login is already set up outside the panel")
+
+// ForeignAuth reports the login schemes squid.conf configures that are not the
+// panel's own (empty when there are none). Lines inside the panel's blocks are
+// its own; a basic login on the panel's helper and password file is too.
+func (u *UserManager) ForeignAuth() (string, error) {
+	content, err := u.confMgr.ReadConfig()
+	if err != nil {
+		return "", err
+	}
+	return foreignAuthIn(content, u.HelperPath, u.PasswdPath), nil
+}
+
+func foreignAuthIn(content, helper, passwd string) string {
+	var found []string
+	inPanel := false
+	for _, l := range strings.Split(content, "\n") {
+		t := strings.TrimSpace(l)
+		switch {
+		case strings.HasPrefix(t, managedBlockEndPrefix):
+			inPanel = false
+			continue
+		case strings.HasPrefix(t, managedBlockPrefix):
+			inPanel = true
+			continue
+		}
+		f := strings.Fields(t)
+		if inPanel || len(f) < 4 || f[0] != "auth_param" || f[2] != "program" {
+			continue
+		}
+		if f[1] == "basic" && len(f) == 5 && f[3] == helper && f[4] == passwd {
+			continue
+		}
+		found = append(found, f[1]+" ("+f[3]+")")
+	}
+	return strings.Join(found, ", ")
 }
 
 // EnsureAuthDirectives makes sure squid.conf requires proxy authentication

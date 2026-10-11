@@ -26,6 +26,7 @@
 #                     install serves HTTPS with a self-signed certificate the panel makes
 #   --tls             turn on HTTPS (self-signed) in an EXISTING install whose env file
 #                     has no TLS_MODE yet (the env file is otherwise never changed)
+#   --force           install even if the pre-install check (preflight) finds a blocker
 #   --service NAME    systemd unit name of squid              (default squid)
 #   --unit NAME       name for the panel's own unit           (default squidadmin)
 #   --uninstall       remove the service, sudoers rule and account (keeps data + squid files)
@@ -42,6 +43,7 @@ BIN=""
 UNINSTALL=0
 TLS=self-signed
 ADD_TLS=0
+FORCE=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -55,6 +57,7 @@ while [[ $# -gt 0 ]]; do
     --uninstall) UNINSTALL=1; shift ;;
     --no-tls)    TLS=off; shift ;;
     --tls)       ADD_TLS=1; shift ;;
+    --force)     FORCE=1; shift ;;
     -h|--help)   sed -n '2,25p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
@@ -118,6 +121,33 @@ else
   install -m 0755 "$BIN" "$PREFIX/bin/squidadmin-backend"
 fi
 chown -R root:root "$PREFIX"; chmod 0755 "$PREFIX" "$PREFIX/bin"
+
+# ------------------------------------------------------- check, then back up
+# Nothing of squid's has been touched yet. The check reads the configuration
+# and says what the panel will change; a blocker stops the installation here.
+log "checking the existing squid configuration (nothing is changed)"
+set +e
+SQUID_CONF_PATH="$SQUID_CONF" SQUID_BIN="$SQUID" SQUID_BLACKLIST_PATH="$BLACKLIST" \
+  SQUID_PASSWD_PATH="$PASSWD" SQUID_ACCESS_LOG="$ACCESS_LOG" \
+  "$PREFIX/bin/squidadmin-backend" preflight
+PREFLIGHT=$?
+set -e
+if [[ $PREFLIGHT -eq 1 && $FORCE -ne 1 ]]; then
+  die "the check above found a blocker; nothing was changed (fix it, or re-run with --force)"
+elif [[ $PREFLIGHT -gt 1 ]]; then
+  die "the pre-install check could not run; nothing was changed"
+fi
+
+# A full copy of squid's configuration directory, with owners and modes, so
+# deploy/rollback.sh can put back exactly what was there before.
+BACKUP_DIR=/var/backups/${UNIT}
+install -d -m 0700 -o root -g root "$BACKUP_DIR"
+SQUID_BACKUP=$BACKUP_DIR/squid-etc-$(date +%Y%m%d-%H%M%S).tgz
+tar -czpf "$SQUID_BACKUP" -C "$(dirname "$SQUID_DIR")" "$(basename "$SQUID_DIR")"
+chmod 0600 "$SQUID_BACKUP"
+log "backed up $SQUID_DIR to $SQUID_BACKUP (undo: sudo ./deploy/rollback.sh)"
+# Keep the 10 newest.
+ls -1t "$BACKUP_DIR"/squid-etc-*.tgz 2>/dev/null | tail -n +11 | xargs -r rm -f
 
 # ---------------------------------------------------------------------- account
 if ! id "$SVC_USER" &>/dev/null; then
